@@ -1,63 +1,97 @@
-const { query } = require('../../config/db');
+// src/modules/auth/auth.service.js
 const bcrypt = require('bcryptjs');
-const { signToken } = require('../../utils/jwt');
+const jwt = require('jsonwebtoken');
+const { User } = require('../../models');
 
-exports.register = async ({ name, email, password }) => {
+const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1d';
+
+// Helper: strip password_hash before sending to client
+function sanitizeUser(userInstance) {
+  if (!userInstance) return null;
+  const user = userInstance.toJSON();
+  delete user.password_hash;
+  return user;
+}
+
+// REGISTER
+async function register({ name, email, password, role }) {
+  // 0. Basic validation
   if (!name || !email || !password) {
-    throw new Error('Name, email and password are required');
-  }
-
-  // Check if exists
-  const existing = await query('SELECT id FROM users WHERE email = $1', [email]);
-  if (existing.rows.length > 0) {
-    const err = new Error('Email exists');
-    err.code = 'EMAIL_EXISTS';
+    const err = new Error('Name, email and password are required');
+    err.statusCode = 400;
     throw err;
   }
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  // 1. Check if user already exists
+  const existing = await User.findOne({ where: { email } });
+  if (existing) {
+    const err = new Error('User with this email already exists');
+    err.statusCode = 400;
+    throw err;
+  }
 
-  const result = await query(
-    `INSERT INTO users (name, email, password_hash)
-     VALUES ($1, $2, $3)
-     RETURNING id, name, email, role`,
-    [name, email, passwordHash]
+  // 2. Hash password
+  const salt = await bcrypt.genSalt(10);
+  const password_hash = await bcrypt.hash(password, salt);
+
+  // 3. Create user
+  const user = await User.create({
+    name,
+    email,
+    password_hash,
+    role: role || 'TESTER',
+  });
+
+  const cleanUser = sanitizeUser(user);
+
+  // 4. Generate JWT
+  const token = jwt.sign(
+    { userId: cleanUser.id, email: cleanUser.email, role: cleanUser.role },
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRES_IN }
   );
 
-  return result.rows[0];
-};
+  return { user: cleanUser, token };
+}
 
-exports.login = async ({ email, password }) => {
+// LOGIN
+async function login({ email, password }) {
   if (!email || !password) {
     const err = new Error('Email and password are required');
-    err.code = 'INVALID_CREDENTIALS';
+    err.statusCode = 400;
     throw err;
   }
 
-  const result = await query('SELECT * FROM users WHERE email = $1', [email]);
-  if (result.rows.length === 0) {
-    const err = new Error('Invalid credentials');
-    err.code = 'INVALID_CREDENTIALS';
+  // 1. Find user by email
+  const user = await User.findOne({ where: { email } });
+  if (!user) {
+    const err = new Error('Invalid email or password');
+    err.statusCode = 401;
     throw err;
   }
 
-  const user = result.rows[0];
+  // 2. Compare password
   const isMatch = await bcrypt.compare(password, user.password_hash);
   if (!isMatch) {
-    const err = new Error('Invalid credentials');
-    err.code = 'INVALID_CREDENTIALS';
+    const err = new Error('Invalid email or password');
+    err.statusCode = 401;
     throw err;
   }
 
-  const token = signToken({ userId: user.id, role: user.role });
+  const cleanUser = sanitizeUser(user);
 
-  return {
-    token,
-    user: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role
-    }
-  };
+  // 3. Generate JWT
+  const token = jwt.sign(
+    { userId: cleanUser.id, email: cleanUser.email, role: cleanUser.role },
+    JWT_SECRET,
+    { expiresIn: JWT_EXPIRES_IN }
+  );
+
+  return { user: cleanUser, token };
+}
+
+module.exports = {
+  register,
+  login,
 };

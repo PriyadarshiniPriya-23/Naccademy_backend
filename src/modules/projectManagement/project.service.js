@@ -1,122 +1,166 @@
-const { query } = require('../../config/db');
+// src/modules/projectManagement/project.service.js
+const {
+  Project,
+  Module,
+  Testcase,
+  User,
+  Sequelize,
+} = require('../../models');
 
-// Create a new project
-exports.create = async ({
+// CREATE (Sequelize version, but same API as old service)
+async function create({
   projectCode,
   name,
   appUrlOrName,
   domain,
   subdomain,
   status,
-  createdBy
-}) => {
+  createdBy,
+}) {
+  // 0. Basic validation
   if (!name) {
-    throw new Error('name is required');
+    const err = new Error('name is required');
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
   }
 
-  // Auto-generate project_code if not provided: PRJ-0001, PRJ-0002, ...
+  // 1. Auto-generate project_code if not provided: PRJ-0001, PRJ-0002, ...
   let code = projectCode;
   if (!code) {
-    const countRes = await query('SELECT COUNT(*)::int AS count FROM projects', []);
-    const num = countRes.rows[0].count + 1;
+    const count = await Project.count();
+    const num = count + 1;
     code = 'PRJ-' + String(num).padStart(4, '0');
   }
 
-  const result = await query(
-    `INSERT INTO projects (
-      project_code,
-      name,
-      app_url_or_name,
-      domain,
-      subdomain,
-      status,
-      created_by
-    )
-    VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'ACTIVE'), $7)
-    RETURNING *`,
-    [
-      code,
-      name,
-      appUrlOrName || null,
-      domain || null,
-      subdomain || null,
-      status || null,
-      createdBy
-    ]
-  );
+  // 2. Create project via Sequelize
+  const project = await Project.create({
+    project_code: code,
+    name,
+    app_url_or_name: appUrlOrName || null,
+    domain: domain || null,
+    subdomain: subdomain || null,
+    status: status || 'ACTIVE',
+    created_by: createdBy || null,
+  });
 
-  return result.rows[0];
-};
+  // If you want to return same shape as getAll (with created_by_name),
+  // you can reload with the creator included:
+  const withCreator = await Project.findByPk(project.id, {
+    include: [
+      {
+        model: User,
+        as: 'creator',
+        attributes: ['name'],
+      },
+    ],
+  });
 
-// List all projects
-exports.getAll = async () => {
-  const result = await query(
-    `SELECT p.*, u.name AS created_by_name
-     FROM projects p
-     LEFT JOIN users u ON p.created_by = u.id
-     ORDER BY p.created_at DESC`
-  );
-  return result.rows;
-};
+  const json = withCreator.toJSON();
+  json.created_by_name = json.creator ? json.creator.name : null;
+  delete json.creator;
+
+  return json;
+}
+
+// GET ALL (with modules + testcases + created_by_name like old query)
+async function getAll() {
+  const projects = await Project.findAll({
+    order: [['created_at', 'DESC']],
+    include: [
+      {
+        model: User,
+        as: 'creator',
+        attributes: ['name'],
+      },
+      {
+        model: Module,
+        as: 'modules',
+        include: [{ model: Testcase, as: 'testcases' }],
+      },
+    ],
+  });
+
+  // add created_by_name to match old raw query
+  return projects.map((p) => {
+    const json = p.toJSON();
+    json.created_by_name = json.creator ? json.creator.name : null;
+    delete json.creator;
+    return json;
+  });
+}
 
 // Get single project
-exports.getById = async (id) => {
-  const result = await query(
-    `SELECT p.*, u.name AS created_by_name
-     FROM projects p
-     LEFT JOIN users u ON p.created_by = u.id
-     WHERE p.id = $1`,
-    [id]
-  );
-  return result.rows[0] || null;
-};
+async function getById(id) {
+  const project = await Project.findByPk(id, {
+    include: [
+      {
+        model: User,
+        as: 'creator',
+        attributes: ['name'],
+      },
+      {
+        model: Module,
+        as: 'modules',
+        include: [{ model: Testcase, as: 'testcases' }],
+      },
+    ],
+  });
 
-// Update project
-exports.update = async (id, data) => {
-  const fields = [];
-  const params = [];
-  let idx = 1;
+  if (!project) return null;
 
-  const updatable = {
+  const json = project.toJSON();
+  json.created_by_name = json.creator ? json.creator.name : null;
+  delete json.creator;
+
+  return json;
+}
+
+// UPDATE (same API as old: data has camelCase keys)
+async function update(id, data) {
+  const project = await Project.findByPk(id);
+  if (!project) return null;
+
+  const mapping = {
     projectCode: 'project_code',
     name: 'name',
     appUrlOrName: 'app_url_or_name',
     domain: 'domain',
     subdomain: 'subdomain',
-    status: 'status'
+    status: 'status',
   };
 
-  for (const [key, value] of Object.entries(data)) {
-    if (updatable[key] !== undefined) {
-      fields.push(`${updatable[key]} = $${idx}`);
-      params.push(value);
-      idx++;
+  const updates = {};
+  for (const [camelKey, columnName] of Object.entries(mapping)) {
+    if (Object.prototype.hasOwnProperty.call(data, camelKey)) {
+      updates[columnName] = data[camelKey];
     }
   }
 
-  if (fields.length === 0) {
-    // nothing to update
-    return await exports.getById(id);
+  if (Object.keys(updates).length === 0) {
+    // nothing to update – just return current project
+    return project;
   }
 
-  params.push(id);
+  updates.updated_at = new Date();
 
-  const result = await query(
-    `UPDATE projects
-     SET ${fields.join(', ')}, updated_at = NOW()
-     WHERE id = $${params.length}
-     RETURNING *`,
-    params
-  );
+  await project.update(updates);
+  return project;
+}
 
-  return result.rows[0] || null;
-};
+// DELETE
+async function remove(id) {
+  const deletedCount = await Project.destroy({
+    where: { id },
+  });
 
-// Delete project
-exports.remove = async (id) => {
-  const result = await query(
-    'DELETE FROM projects WHERE id = $1',
-    [id]
-  );
-  return result.rowCount > 0;
+  return deletedCount > 0;
+}
+
+module.exports = {
+  create,
+  getAll,
+  getById,
+  update,
+  remove,
 };
