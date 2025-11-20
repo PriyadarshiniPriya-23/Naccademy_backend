@@ -33,3 +33,12 @@ exports.login = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.logout = async (req, res, next) => {
+  try {
+    const result = await service.logout(); // currently just returns a message
+    return success(res, result, 200);
+  } catch (err) {
+    next(err);
+  }
+};

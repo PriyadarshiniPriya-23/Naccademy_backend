@@ -19,6 +19,7 @@ async function register({ name, email, password, role }) {
   // 0. Basic validation
   if (!name || !email || !password) {
     const err = new Error('Name, email and password are required');
+    err.code = 'VALIDATION_ERROR';
     err.statusCode = 400;
     throw err;
   }
@@ -27,6 +28,7 @@ async function register({ name, email, password, role }) {
   const existing = await User.findOne({ where: { email } });
   if (existing) {
     const err = new Error('User with this email already exists');
+    err.code = 'EMAIL_EXISTS';
     err.statusCode = 400;
     throw err;
   }
@@ -59,6 +61,7 @@ async function register({ name, email, password, role }) {
 async function login({ email, password }) {
   if (!email || !password) {
     const err = new Error('Email and password are required');
+    err.code = 'VALIDATION_ERROR';
     err.statusCode = 400;
     throw err;
   }
@@ -67,6 +70,7 @@ async function login({ email, password }) {
   const user = await User.findOne({ where: { email } });
   if (!user) {
     const err = new Error('Invalid email or password');
+    err.code = 'INVALID_CREDENTIALS';
     err.statusCode = 401;
     throw err;
   }
@@ -75,6 +79,7 @@ async function login({ email, password }) {
   const isMatch = await bcrypt.compare(password, user.password_hash);
   if (!isMatch) {
     const err = new Error('Invalid email or password');
+    err.code = 'INVALID_CREDENTIALS';
     err.statusCode = 401;
     throw err;
   }
@@ -91,7 +96,17 @@ async function login({ email, password }) {
   return { user: cleanUser, token };
 }
 
+// LOGOUT (stateless JWT)
+// For now this just tells the client to clear the token.
+// If you later add a token blacklist / refresh tokens, you can handle revocation here.
+async function logout(/* { token, user } = {} */) {
+  return {
+    message: 'Logged out successfully',
+  };
+}
+
 module.exports = {
   register,
   login,
+  logout,
 };
