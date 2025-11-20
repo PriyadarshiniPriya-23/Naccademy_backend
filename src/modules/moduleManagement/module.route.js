@@ -21,4 +21,7 @@ router.put('/:id', controller.update);
 // Delete module
 router.delete('/:id', controller.remove);
 
+// Bulk create modules
+router.post('/bulk', controller.createBulk);
+
 module.exports = router;

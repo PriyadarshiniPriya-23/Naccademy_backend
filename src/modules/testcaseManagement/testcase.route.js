@@ -1,13 +1,24 @@
 const express = require('express');
 const router = express.Router();
 const testcaseController = require('./testcase.controller');
-const dashboardController = require('./dashboard.controller');
 const { authGuard } = require('../../middleware/auth.middleware');
 
+// Apply auth middleware to all routes
 router.use(authGuard);
 
-// Dashboard comes under testcase management
-router.get('/dashboard/summary', dashboardController.getSummary);
+// Execution summary routes
+router.get('/execution-summary', testcaseController.getExecutionSummary);
+router.get('/execution-stats/:projectId', testcaseController.getProjectExecutionStats);
+
+// Executed and Non-Executed routes
+router.get('/executed', testcaseController.getExecuted);
+router.get('/non-executed', testcaseController.getNonExecuted);
+
+// Statistics
+router.get('/stats', testcaseController.getStats);
+
+// Bulk operations
+router.post('/bulk', testcaseController.bulkCreate);
 
 // Testcase CRUD
 router.get('/', testcaseController.getAll);
