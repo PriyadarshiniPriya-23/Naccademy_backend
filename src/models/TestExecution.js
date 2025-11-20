@@ -3,11 +3,28 @@ module.exports = (sequelize, DataTypes) => {
   const TestExecution = sequelize.define(
     'TestExecution',
     {
-      id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
-      test_run_id: { type: DataTypes.UUID, allowNull: false },
-      testcase_id: { type: DataTypes.UUID, allowNull: false },
-      executed_by: DataTypes.UUID,
-      status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'NOT_EXECUTED' },
+      id: {
+        type: DataTypes.INTEGER,
+        primaryKey: true,
+        autoIncrement: true, // test_executions_id_seq
+      },
+      test_run_id: {
+        type: DataTypes.INTEGER, // FK -> test_runs.id
+        allowNull: false,
+      },
+      testcase_id: {
+        type: DataTypes.INTEGER, // FK -> testcases.id
+        allowNull: false,
+      },
+      executed_by: {
+        type: DataTypes.INTEGER, // FK -> users.id
+        allowNull: true,
+      },
+      status: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+        defaultValue: 'NOT_EXECUTED',
+      },
       actual_result: DataTypes.TEXT,
       executed_at: DataTypes.DATE,
     },

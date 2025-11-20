@@ -1,47 +1,114 @@
 // src/models/Testcase.js
-module.exports = (sequelize, DataTypes) => {
-  const Testcase = sequelize.define(
-    'Testcase',
-    {
-      id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
-      module_id: { type: DataTypes.UUID, allowNull: false },
-      title: { type: DataTypes.TEXT, allowNull: false },
-      preconditions: DataTypes.TEXT,
-      priority: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'MEDIUM' },
-      status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'DRAFT' },
-      automation_status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'MANUAL' },
-      created_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
-      updated_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+const { DataTypes } = require('sequelize');
+const sequelize = require('../config/database');
 
-      test_case_id: { type: DataTypes.STRING(50), unique: true },
-      requirement_id: DataTypes.STRING(100),
-      test_scenario: DataTypes.TEXT,
-      pre_requisites: DataTypes.TEXT,
-      test_steps: DataTypes.JSONB,
-      expected_result: DataTypes.TEXT,
-      actual_result: DataTypes.TEXT,
-      test_type: DataTypes.STRING(50),
-      creation_date: { type: DataTypes.DATEONLY, defaultValue: DataTypes.NOW },
-      execution_date: DataTypes.DATEONLY,
-      build_version: DataTypes.STRING(100),
-      test_data: DataTypes.TEXT,
-      comments: DataTypes.TEXT,
-      project_id: DataTypes.UUID,
+const Testcase = sequelize.define(
+  'Testcase',
+  {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
     },
-    {
-      tableName: 'testcases',
-      timestamps: true,
-      createdAt: 'created_at',
-      updatedAt: 'updated_at',
-    }
-  );
+    module_id: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+    },
+    title: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    preconditions: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    priority: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'MEDIUM',
+    },
+    status: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'DRAFT',
+    },
+    automation_status: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'MANUAL',
+    },
+    test_case_id: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+      unique: true,
+    },
+    requirement_id: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+    },
+    test_scenario: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    pre_requisites: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    test_steps: {
+      type: DataTypes.JSONB,
+      allowNull: true,
+    },
+    expected_result: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    actual_result: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    test_type: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+    },
+    creation_date: {
+      type: DataTypes.DATEONLY,
+      defaultValue: DataTypes.NOW,
+    },
+    execution_date: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+    },
+    build_version: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+    },
+    test_data: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    comments: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    project_id: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    created_at: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+    updated_at: {
+      type: DataTypes.DATE,
+      allowNull: false,
+      defaultValue: DataTypes.NOW,
+    },
+  },
+  {
+    tableName: 'testcases',
+    timestamps: false,
+  }
+);
 
-  Testcase.associate = (models) => {
-    Testcase.belongsTo(models.Module, { foreignKey: 'module_id', as: 'module' });
-    Testcase.belongsTo(models.Project, { foreignKey: 'project_id', as: 'project' });
-    Testcase.hasMany(models.TestcaseStep, { foreignKey: 'testcase_id', as: 'steps' });
-    Testcase.hasMany(models.TestExecution, { foreignKey: 'testcase_id', as: 'executions' });
-  };
-
-  return Testcase;
-};
+module.exports = Testcase;

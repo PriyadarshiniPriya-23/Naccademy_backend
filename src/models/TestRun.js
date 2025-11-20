@@ -3,11 +3,28 @@ module.exports = (sequelize, DataTypes) => {
   const TestRun = sequelize.define(
     'TestRun',
     {
-      id: { type: DataTypes.UUID, primaryKey: true, defaultValue: DataTypes.UUIDV4 },
-      project_id: { type: DataTypes.UUID, allowNull: false },
-      name: { type: DataTypes.TEXT, allowNull: false },
-      triggered_by: DataTypes.UUID,
-      started_at: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+      id: {
+        type: DataTypes.INTEGER,
+        primaryKey: true,
+        autoIncrement: true, // test_runs_id_seq
+      },
+      project_id: {
+        type: DataTypes.INTEGER, // FK -> projects.id
+        allowNull: false,
+      },
+      name: {
+        type: DataTypes.TEXT,
+        allowNull: false,
+      },
+      triggered_by: {
+        type: DataTypes.INTEGER, // FK -> users.id
+        allowNull: true,
+      },
+      started_at: {
+        type: DataTypes.DATE,
+        allowNull: false,
+        defaultValue: DataTypes.NOW,
+      },
       finished_at: DataTypes.DATE,
     },
     {

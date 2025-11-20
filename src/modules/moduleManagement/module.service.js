@@ -1,31 +1,26 @@
-const { query } = require('../../config/db');
+const { Module, Project } = require('../../models');
 
-// helper: resolve a projectId that might be a uuid or a project_code (e.g. "PRJ001")
+// helper: resolve a projectId that might be an integer id or a project_code (e.g. "PRJ001")
 async function resolveProjectId(projectId) {
   if (!projectId) {
     throw new Error('projectId is required');
   }
 
-  // Simple UUID regex
-  const uuidRegex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-  // If it already looks like a UUID, use it directly
-  if (uuidRegex.test(projectId)) {
-    return projectId;
+  // If it's a number, use it directly
+  if (!isNaN(projectId)) {
+    return parseInt(projectId, 10);
   }
 
   // Otherwise treat it as project_code (e.g. "PRJ001")
-  const projRes = await query(
-    'SELECT id FROM projects WHERE project_code = $1',
-    [projectId]
-  );
+  const project = await Project.findOne({
+    where: { project_code: projectId }
+  });
 
-  if (projRes.rows.length === 0) {
+  if (!project) {
     throw new Error('Project not found for given projectId/project_code');
   }
 
-  return projRes.rows[0].id; // actual uuid
+  return project.id; // integer id
 }
 
 // Create a module
@@ -37,86 +32,74 @@ exports.create = async ({ projectId, name, description }) => {
   // allow projectId to be either uuid or project_code like "PRJ001"
   const dbProjectId = await resolveProjectId(projectId);
 
-  const result = await query(
-    `INSERT INTO modules (project_id, name, description)
-     VALUES ($1, $2, $3)
-     RETURNING *`,
-    [dbProjectId, name, description || null]
-  );
+  const module = await Module.create({
+    project_id: dbProjectId,
+    name,
+    description: description || null
+  });
 
-  return result.rows[0];
+  return module;
 };
 
 // List modules (optionally filter by projectId)
 exports.getAll = async ({ projectId }) => {
-  let sql = 'SELECT * FROM modules';
-  const params = [];
+  const where = {};
 
   if (projectId) {
     const dbProjectId = await resolveProjectId(projectId);
-    params.push(dbProjectId);
-    sql += ' WHERE project_id = $1';
+    where.project_id = dbProjectId;
   }
 
-  sql += ' ORDER BY created_at DESC';
+  const modules = await Module.findAll({
+    where,
+    order: [['created_at', 'DESC']]
+  });
 
-  const result = await query(sql, params);
-  return result.rows;
+  return modules;
 };
 
 // Get one module
 exports.getById = async (id) => {
-  const result = await query('SELECT * FROM modules WHERE id = $1', [id]);
-  return result.rows[0] || null;
+  const module = await Module.findByPk(id);
+  return module || null;
 };
 
 // Update module
 exports.update = async (id, data) => {
-  const fields = [];
-  const params = [];
-  let idx = 1;
+  const module = await Module.findByPk(id);
+  
+  if (!module) {
+    return null;
+  }
 
-  const updatable = {
-    projectId: 'project_id',
-    name: 'name',
-    description: 'description',
-  };
+  const updateData = {};
 
   // If projectId is present in data, resolve it first
   if (data.projectId) {
-    data = {
-      ...data,
-      projectId: await resolveProjectId(data.projectId),
-    };
+    updateData.project_id = await resolveProjectId(data.projectId);
   }
 
-  for (const [key, value] of Object.entries(data)) {
-    if (updatable[key] !== undefined) {
-      fields.push(`${updatable[key]} = $${idx}`);
-      params.push(value);
-      idx++;
-    }
+  if (data.name !== undefined) {
+    updateData.name = data.name;
   }
 
-  if (fields.length === 0) {
-    return await exports.getById(id);
+  if (data.description !== undefined) {
+    updateData.description = data.description;
   }
 
-  params.push(id);
+  if (Object.keys(updateData).length === 0) {
+    return module;
+  }
 
-  const result = await query(
-    `UPDATE modules
-     SET ${fields.join(', ')}, updated_at = NOW()
-     WHERE id = $${params.length}
-     RETURNING *`,
-    params
-  );
+  await module.update(updateData);
 
-  return result.rows[0] || null;
+  return module;
 };
 
 // Delete module
 exports.remove = async (id) => {
-  const result = await query('DELETE FROM modules WHERE id = $1', [id]);
-  return result.rowCount > 0;
+  const result = await Module.destroy({
+    where: { id }
+  });
+  return result > 0;
 };
