@@ -6,9 +6,9 @@ const Project = sequelize.define(
   'Project',
   {
     id: {
-      type: DataTypes.UUID,              // ← CHANGED to UUID
+      type: DataTypes.INTEGER,
       primaryKey: true,
-      defaultValue: DataTypes.UUIDV4,    // ← Auto-generate UUIDs
+      autoIncrement: true, // Only auto-increment, no defaultValue, no UUID
     },
     project_code: {
       type: DataTypes.STRING,
@@ -37,8 +37,8 @@ const Project = sequelize.define(
       defaultValue: 'TODO',
     },
     created_by: {
-      type: DataTypes.UUID,              // ← CHANGED to UUID
-      allowNull: false,
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     description: {
       type: DataTypes.TEXT,

@@ -1,25 +1,13 @@
 const express = require('express');
 const router = express.Router();
-const controller = require('./project.controller');
-const { authGuard } = require('../../middleware/auth.middleware');
+const projectController = require('./project.controller');
 
-// All project APIs require auth
-router.use(authGuard);
-
-// Create project
-router.post('/', controller.create);
-
-// List all projects
-router.get('/', controller.getAll);
-
-// Get single project by id
-router.get('/:id', controller.getById);
-
-// Update project
-router.put('/:id', controller.update);
-
-// Delete project
-router.delete('/:id', controller.remove);
+// Project routes (no auth for now, you can add later if needed)
+router.post('/', projectController.create);
+router.get('/', projectController.getAll);
+router.get('/:id', projectController.getById);
+router.put('/:id', projectController.update);
+router.delete('/:id', projectController.remove);
 
 module.exports = router;
 

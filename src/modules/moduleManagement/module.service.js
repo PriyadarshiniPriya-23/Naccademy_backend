@@ -7,7 +7,6 @@ const { Module, Project, Testcase, Sequelize } = require('../../models');
 async function create({ projectId, name, description, customFields, createdBy }) {
   if (!projectId) throw new Error('projectId is required');
   if (!name) throw new Error('name is required');
-  if (!createdBy) throw new Error("User not logged in");
 
   const project = await Project.findOne({ where: { id: projectId } });
   if (!project) throw new Error('Project not found');
@@ -17,7 +16,7 @@ async function create({ projectId, name, description, customFields, createdBy })
     name,
     description: description || null,
     custom_fields: customFields || {},
-    created_by: createdBy,
+    created_by: createdBy || null, // Make it optional
   });
 
   return module.toJSON();
@@ -27,7 +26,6 @@ async function create({ projectId, name, description, customFields, createdBy })
  * Bulk create modules for a project
  */
 async function createBulk(projectId, modules, createdBy) {
-  if (!createdBy) throw new Error("User not logged in");
   if (!projectId) throw new Error("projectId is required");
 
   const project = await Project.findOne({ where: { id: projectId } });
@@ -54,7 +52,7 @@ async function createBulk(projectId, modules, createdBy) {
 }
 
 async function getAll(projectId, userId) {
-  const whereClause = { created_by: userId };
+  const whereClause = {}; // Remove: { created_by: userId }
 
   if (projectId) {
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId);
@@ -82,7 +80,7 @@ async function getAll(projectId, userId) {
         model: Project,
         as: "project",
         attributes: ["id", "name", "project_code"],
-        where: { created_by: userId }
+        // Remove: where: { created_by: userId }
       },
       {
         model: Testcase,

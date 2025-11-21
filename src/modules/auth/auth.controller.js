@@ -1,44 +1,71 @@
 // src/modules/auth/auth.controller.js
-const service = require('./auth.service');
-const { success, error } = require('../../utils/response');
+const authService = require('./auth.service');
 
-exports.register = async (req, res, next) => {
+exports.register = async (req, res) => {
   try {
-    // service.register returns: { user, token }
-    const result = await service.register(req.body);
-    return success(res, result, 201);
-  } catch (err) {
-    if (err.code === 'EMAIL_EXISTS') {
-      return error(res, 'Email already in use', 400);
+    const { name, email, password, role } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name, email, and password are required',
+      });
     }
-    if (err.code === 'VALIDATION_ERROR') {
-      return error(res, err.message, err.statusCode || 400);
-    }
-    next(err);
+
+    const result = await authService.register({ name, email, password, role });
+
+    res.status(201).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error('Register error:', error);
+    res.status(400).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-exports.login = async (req, res, next) => {
+exports.login = async (req, res) => {
   try {
-    // service.login returns: { user, token }
-    const result = await service.login(req.body);
-    return success(res, result, 200);
-  } catch (err) {
-    if (err.code === 'INVALID_CREDENTIALS') {
-      return error(res, 'Invalid email or password', 401);
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email and password are required',
+      });
     }
-    if (err.code === 'VALIDATION_ERROR') {
-      return error(res, err.message, err.statusCode || 400);
-    }
-    next(err);
+
+    const result = await authService.login({ email, password });
+
+    res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error('Login error:', error);
+    res.status(401).json({
+      success: false,
+      message: error.message,
+    });
   }
 };
 
-exports.logout = async (req, res, next) => {
+exports.getProfile = async (req, res) => {
   try {
-    const result = await service.logout(); // currently just returns a message
-    return success(res, result, 200);
-  } catch (err) {
-    next(err);
+    const user = await authService.getProfile(req.user.id);
+
+    res.json({
+      success: true,
+      data: user,
+    });
+  } catch (error) {
+    console.error('Get profile error:', error);
+    res.status(404).json({
+      success: false,
+      message: error.message,
+    });
   }
 };

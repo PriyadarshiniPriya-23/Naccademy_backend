@@ -1,93 +1,78 @@
-// src/modules/moduleManagement/module.controller.js
-const service = require('./module.service');
-const { success, error } = require('../../utils/response');
+const moduleService = require('./module.service');
 
-exports.create = async (req, res, next) => {
+exports.create = async (req, res) => {
   try {
-    const { projectId, name, description, customFields } = req.body;
-    const userId = req.user?.id || req.user?.userId;
-
-    const data = await service.create({
-      projectId,
-      name,
-      description,
-      customFields,
-      createdBy: userId,
-    });
-
-    return success(res, data, 201);
-  } catch (err) {
-    if (err.message.includes('unauthorized') || err.message.includes('not found')) {
-      return error(res, err.message, 403);
-    }
-    next(err);
+    const module = await moduleService.create(req.body);
+    res.status(201).json({ success: true, data: module });
+  } catch (error) {
+    console.error('Error creating module:', error);
+    res.status(400).json({ success: false, message: error.message });
   }
 };
 
-exports.createBulk = async (req, res, next) => {
+exports.createBulk = async (req, res) => {
   try {
     const { projectId, modules } = req.body;
-    const userId = req.user?.id || req.user?.userId;
-
-    const data = await service.createBulk(projectId, modules, userId);
-
-    return success(res, data, 201);
-  } catch (err) {
-    if (err.message.includes('unauthorized') || err.message.includes('not found')) {
-      return error(res, err.message, 403);
+    if (!projectId || !modules) {
+      return res.status(400).json({ success: false, message: 'projectId and modules are required' });
     }
-    next(err);
+    const created = await moduleService.createBulk(projectId, modules);
+    res.status(201).json({ success: true, data: created });
+  } catch (error) {
+    console.error('Error bulk creating modules:', error);
+    res.status(400).json({ success: false, message: error.message });
   }
 };
 
-exports.getAll = async (req, res, next) => {
+exports.getAll = async (req, res) => {
   try {
     const { projectId } = req.query;
-    const userId = req.user?.id || req.user?.userId;
-
-    const data = await service.getAll(projectId, userId);
-
-    return success(res, data);
-  } catch (err) {
-    next(err);
+    if (!projectId) {
+      return res.status(400).json({ success: false, message: 'projectId is required' });
+    }
+    const modules = await moduleService.getAll(projectId);
+    res.json({ success: true, data: modules });
+  } catch (error) {
+    console.error('Error fetching modules:', error);
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
-exports.getById = async (req, res, next) => {
+exports.getById = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?.userId;
-    const data = await service.getById(req.params.id, userId);
-    if (!data) {
-      return error(res, 'Module not found or unauthorized', 404);
+    const module = await moduleService.getById(req.params.id);
+    if (!module) {
+      return res.status(404).json({ success: false, message: 'Module not found' });
     }
-    return success(res, data);
-  } catch (err) {
-    next(err);
+    res.json({ success: true, data: module });
+  } catch (error) {
+    console.error('Error fetching module:', error);
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
-exports.update = async (req, res, next) => {
+exports.update = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?.userId;
-    const data = await service.update(req.params.id, req.body, userId);
-    if (!data) {
-      return error(res, 'Module not found or unauthorized', 404);
+    const module = await moduleService.update(req.params.id, req.body);
+    if (!module) {
+      return res.status(404).json({ success: false, message: 'Module not found' });
     }
-    return success(res, data);
-  } catch (err) {
-    next(err);
+    res.json({ success: true, data: module });
+  } catch (error) {
+    console.error('Error updating module:', error);
+    res.status(400).json({ success: false, message: error.message });
   }
 };
 
-exports.remove = async (req, res, next) => {
+exports.remove = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?.userId;
-    const ok = await service.remove(req.params.id, userId);
-    if (!ok) {
-      return error(res, 'Module not found or unauthorized', 404);
+    const deleted = await moduleService.remove(req.params.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Module not found' });
     }
-    return success(res, { message: 'Module deleted successfully' });
-  } catch (err) {
-    next(err);
+    res.json({ success: true, message: 'Module deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting module:', error);
+    res.status(500).json({ success: false, message: error.message });
   }
 };

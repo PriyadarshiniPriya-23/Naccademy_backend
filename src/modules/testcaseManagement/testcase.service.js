@@ -47,7 +47,7 @@ async function generateTestCaseId(projectId, retryCount = 0) {
  * Get all testcases with filters and user ownership
  */
 async function getAll({ projectId, moduleId, status, userId }) {
-  const where = { created_by: userId }; // ⭐ Only user's testcases
+  const where = {}; // Remove: { created_by: userId }
 
   if (projectId) where.project_id = projectId;
   if (moduleId) where.module_id = moduleId;
@@ -60,13 +60,13 @@ async function getAll({ projectId, moduleId, status, userId }) {
         model: Project,
         as: 'project',
         attributes: ['id', 'name', 'project_code'],
-        where: { created_by: userId }, // ⭐ Only user’s own project
+        // Remove: where: { created_by: userId }
       },
       {
         model: Module,
         as: 'module',
         attributes: ['id', 'name'],
-        where: { created_by: userId }, // ⭐ Only user’s own modules
+        // Remove: where: { created_by: userId }
       }
     ]
   });
@@ -274,23 +274,15 @@ async function create(data, retryCount = 0, userId = null) {
   if (!moduleId) throw new Error('moduleId is required');
   if (!testScenario) throw new Error('testScenario is required');
 
-  // Verify project belongs to user
-  if (userId) {
-    const project = await Project.findOne({
-      where: { id: projectId, created_by: userId }
-    });
-    if (!project) {
-      throw new Error('Project not found or unauthorized');
-    }
-
-    // Verify module belongs to user
-    const module = await Module.findOne({
-      where: { id: moduleId, created_by: userId }
-    });
-    if (!module) {
-      throw new Error('Module not found or unauthorized');
-    }
-  }
+  // Comment out user verification
+  // if (userId) {
+  //   const project = await Project.findOne({
+  //     where: { id: projectId, created_by: userId }
+  //   });
+  //   if (!project) {
+  //     throw new Error('Project not found or unauthorized');
+  //   }
+  // }
 
   const testCaseId = await generateTestCaseId(projectId, retryCount);
 
@@ -314,7 +306,7 @@ async function create(data, retryCount = 0, userId = null) {
       build_version: buildVersion || null,
       test_data: testData || null,
       comments: comments || null,
-      created_by: userId ,
+      created_by: userId || null, // Make optional
     });
 
     return testcase.toJSON();

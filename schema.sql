@@ -34,16 +34,21 @@ CREATE TABLE IF NOT EXISTS projects (
 -- ============================================================================
 -- Modules
 -- ============================================================================
-CREATE TABLE IF NOT EXISTS modules (
+DROP TABLE IF EXISTS modules CASCADE;
+
+CREATE TABLE modules (
   id            SERIAL PRIMARY KEY,
-  project_id    INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  project_id    INTEGER NOT NULL,
   name          TEXT NOT NULL,
   description   TEXT,
   display_order INTEGER,
   is_active     BOOLEAN NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  custom_fields JSONB
+  custom_fields JSONB,
+  created_by    INTEGER,
+  CONSTRAINT fk_modules_project_id 
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
 
 -- ============================================================================
