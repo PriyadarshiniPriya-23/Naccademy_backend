@@ -45,10 +45,9 @@ const Module = sequelize.define(
       defaultValue: DataTypes.NOW,
     },
     created_by: {
-  type: DataTypes.UUID,
-  allowNull: false,
-},
-
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   },
   {
     tableName: 'modules',

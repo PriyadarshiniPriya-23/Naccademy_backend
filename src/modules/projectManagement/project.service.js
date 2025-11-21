@@ -16,6 +16,7 @@ async function create({
   subdomain,
   status,
   createdBy,
+  description,
 }) {
   // 0. Basic validation
   if (!name) {
@@ -48,13 +49,15 @@ async function create({
 
   // 2. Create project via Sequelize
   const project = await Project.create({
+    // DO NOT set id here!
     project_code: code,
     name,
     app_url_or_name: appUrlOrName || null,
     domain: domain || null,
     subdomain: subdomain || null,
     status: status || 'ACTIVE',
-    created_by: createdBy ,
+    created_by: createdBy || null,
+    description: description || null,
   });
 
   // If you want to return same shape as getAll (with created_by_name),

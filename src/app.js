@@ -1,30 +1,44 @@
 const express = require('express');
 const cors = require('cors');
-const dotenv = require('dotenv');
-const authRoutes = require('./modules/auth/auth.routes');
+
+// Routes
+const authRoutes = require('./modules/auth/auth.route');
+const projectRoutes = require('./modules/projectManagement/project.route');
+const moduleRoutes = require('./modules/moduleManagement/module.route');
 const testcaseRoutes = require('./modules/testcaseManagement/testcase.route');
-const projectRoutes = require('./modules/projectManagement/project.route');   // <-- add
-const moduleRoutes = require('./modules/moduleManagement/module.route');     // <-- add
-const errorHandler = require('./middleware/errorHandler');
-
-
-dotenv.config();
+const defectRoutes = require('./modules/defectManagement/defect.route');
 
 const app = express();
 
+// Middleware
 app.use(cors());
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', message: 'Testcase backend (pg) is running' });
+// Health check
+app.get('/health', (req, res) => {
+  res.json({ status: 'OK', message: 'Server is running' });
 });
 
+// API routes
 app.use('/api/auth', authRoutes);
-app.use('/api/projects', projectRoutes);      // new
-app.use('/api/modules', moduleRoutes);        // new
+app.use('/api/projects', projectRoutes);
+app.use('/api/modules', moduleRoutes);
 app.use('/api/testcases', testcaseRoutes);
+app.use('/api/defects', defectRoutes);
 
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: 'Route not found' });
+});
 
-app.use(errorHandler);
+// Error handler
+app.use((err, req, res, next) => {
+  console.error('Error:', err);
+  res.status(err.statusCode || 500).json({
+    success: false,
+    message: err.message || 'Internal server error',
+  });
+});
 
 module.exports = app;

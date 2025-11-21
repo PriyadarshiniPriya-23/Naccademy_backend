@@ -104,11 +104,10 @@ const Testcase = sequelize.define(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
-    
-  created_by: {
-    type: DataTypes.UUID,
-    allowNull: false,
-},
+    created_by: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
   },
   {
     tableName: 'testcases',

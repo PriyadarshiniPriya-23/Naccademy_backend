@@ -1,112 +1,110 @@
 // src/modules/auth/auth.service.js
-const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const { User } = require('../../models');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1d';
+const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+const JWT_EXPIRES_IN = '24h';
 
-// Helper: strip password_hash before sending to client
-function sanitizeUser(userInstance) {
-  if (!userInstance) return null;
-  const user = userInstance.toJSON();
-  delete user.password_hash;
-  return user;
-}
-
-// REGISTER
+/**
+ * Register new user
+ */
 async function register({ name, email, password, role }) {
-  // 0. Basic validation
-  if (!name || !email || !password) {
-    const err = new Error('Name, email and password are required');
-    err.code = 'VALIDATION_ERROR';
-    err.statusCode = 400;
-    throw err;
+  // Check if user already exists
+  const existingUser = await User.findOne({ where: { email } });
+  if (existingUser) {
+    throw new Error('User with this email already exists');
   }
 
-  // 1. Check if user already exists
-  const existing = await User.findOne({ where: { email } });
-  if (existing) {
-    const err = new Error('User with this email already exists');
-    err.code = 'EMAIL_EXISTS';
-    err.statusCode = 400;
-    throw err;
-  }
-
-  // 2. Hash password
+  // Hash password
   const salt = await bcrypt.genSalt(10);
-  const password_hash = await bcrypt.hash(password, salt);
+  const passwordHash = await bcrypt.hash(password, salt);
 
-  // 3. Create user
+  // Create user
   const user = await User.create({
     name,
     email,
-    password_hash,
+    password_hash: passwordHash,
     role: role || 'TESTER',
   });
 
-  const cleanUser = sanitizeUser(user);
-
-  // 4. Generate JWT
+  // Generate token
   const token = jwt.sign(
-    { userId: cleanUser.id, email: cleanUser.email, role: cleanUser.role },
+    {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN }
   );
 
-  return { user: cleanUser, token };
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    },
+    token,
+  };
 }
 
-// LOGIN
+/**
+ * Login user
+ */
 async function login({ email, password }) {
-  if (!email || !password) {
-    const err = new Error('Email and password are required');
-    err.code = 'VALIDATION_ERROR';
-    err.statusCode = 400;
-    throw err;
-  }
-
-  // 1. Find user by email
+  // Find user
   const user = await User.findOne({ where: { email } });
   if (!user) {
-    const err = new Error('Invalid email or password');
-    err.code = 'INVALID_CREDENTIALS';
-    err.statusCode = 401;
-    throw err;
+    throw new Error('Invalid email or password');
   }
 
-  // 2. Compare password
-  const isMatch = await bcrypt.compare(password, user.password_hash);
-  if (!isMatch) {
-    const err = new Error('Invalid email or password');
-    err.code = 'INVALID_CREDENTIALS';
-    err.statusCode = 401;
-    throw err;
+  // Verify password
+  const isValidPassword = await bcrypt.compare(password, user.password_hash);
+  if (!isValidPassword) {
+    throw new Error('Invalid email or password');
   }
 
-  const cleanUser = sanitizeUser(user);
-
-  // 3. Generate JWT
+  // Generate token
   const token = jwt.sign(
-    { userId: cleanUser.id, email: cleanUser.email, role: cleanUser.role },
+    {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+    },
     JWT_SECRET,
     { expiresIn: JWT_EXPIRES_IN }
   );
 
-  return { user: cleanUser, token };
+  return {
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    },
+    token,
+  };
 }
 
-// LOGOUT (stateless JWT)
-// For now this just tells the client to clear the token.
-// If you later add a token blacklist / refresh tokens, you can handle revocation here.
-async function logout(/* { token, user } = {} */) {
-  return {
-    message: 'Logged out successfully',
-  };
+/**
+ * Get current user profile
+ */
+async function getProfile(userId) {
+  const user = await User.findByPk(userId, {
+    attributes: ['id', 'name', 'email', 'role', 'created_at'],
+  });
+
+  if (!user) {
+    throw new Error('User not found');
+  }
+
+  return user;
 }
 
 module.exports = {
   register,
   login,
-  logout,
+  getProfile,
 };
