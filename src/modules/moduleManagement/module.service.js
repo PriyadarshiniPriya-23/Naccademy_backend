@@ -1,145 +1,148 @@
 // src/modules/moduleManagement/module.service.js
-const { Module, Project, Testcase } = require('../../models');
-
-const sequelize = Module.sequelize;
+const { Module, Project, Testcase, Sequelize } = require('../../models');
 
 /**
- * Helper: resolve project identifier (id or project_code) to numeric project_id
+ * Create a new module
  */
-async function getProjectId(projectCodeOrId) {
-  if (!projectCodeOrId) {
-    throw new Error('Missing project identifier');
-  }
+async function create({ projectId, name, description, customFields, createdBy }) {
+  if (!projectId) throw new Error('projectId is required');
+  if (!name) throw new Error('name is required');
+  if (!createdBy) throw new Error("User not logged in");
 
-  const input = String(projectCodeOrId).trim();
-  if (!input) {
-    throw new Error('Project identifier cannot be empty');
-  }
+  const project = await Project.findOne({ where: { id: projectId } });
+  if (!project) throw new Error('Project not found');
 
-  // If it's all digits -> treat as primary key id
-  if (/^\d+$/.test(input)) {
-    const project = await Project.findByPk(parseInt(input, 10));
-    if (!project) {
-      throw new Error(`Project not found for id: ${input}`);
-    }
-    return project.id;
-  }
-
-  // Otherwise, look up by project_code (case-insensitive)
-  const project = await Project.findOne({
-    where: sequelize.where(
-      sequelize.fn('LOWER', sequelize.col('project_code')),
-      input.toLowerCase()
-    ),
-  });
-
-  if (!project) {
-    throw new Error(`Project not found for project code: ${input}`);
-  }
-
-  return project.id;
-}
-
-/**
- * Create a single module
- */
-async function create({ projectId, name, description, customFields }) {
-  if (!projectId || !name) {
-    throw new Error('projectId and name are required');
-  }
-
-  const projectNumericId = await getProjectId(projectId);
-
-  // Get current max display_order for this project
-  const maxOrder = await Module.max('display_order', {
-    where: { project_id: projectNumericId },
-  });
-
-  const nextOrder = (maxOrder || 0) + 1;
-
-  const moduleRow = await Module.create({
-    project_id: projectNumericId,
+  const module = await Module.create({
+    project_id: projectId,
     name,
     description: description || null,
-    custom_fields: customFields || null, // JSONB
-    display_order: nextOrder,
-    is_active: true,
+    custom_fields: customFields || {},
+    created_by: createdBy,
   });
 
-  return moduleRow.toJSON();
+  return module.toJSON();
 }
 
 /**
- * Create multiple modules
+ * Bulk create modules for a project
  */
-async function createBulk(projectId, modules) {
-  if (!projectId || !Array.isArray(modules) || modules.length === 0) {
-    throw new Error('projectId and modules array are required');
-  }
+async function createBulk(projectId, modules, createdBy) {
+  if (!createdBy) throw new Error("User not logged in");
+  if (!projectId) throw new Error("projectId is required");
 
-  const projectNumericId = await getProjectId(projectId);
+  const project = await Project.findOne({ where: { id: projectId } });
+  if (!project) throw new Error("Project not found");
 
-  const created = [];
-  for (const mod of modules) {
-    const moduleRow = await create({
-      projectId: projectNumericId, // already numeric
-      name: mod.name,
-      description: mod.description,
-      customFields: mod.customFields,
-    });
-    created.push(moduleRow);
-  }
+  const results = [];
 
-  return created;
-}
-
-/**
- * Get all modules for a project (with testcase counts)
- */
-async function getAll(projectId) {
-  const projectNumericId = await getProjectId(projectId);
-
-  // Use raw query through Sequelize to keep aggregation logic (COUNT + ARRAY_AGG)
-  const [rows] = await sequelize.query(
-    `
-    SELECT 
-      m.*,
-      COUNT(DISTINCT t.id) AS testcase_count,
-      ARRAY_AGG(DISTINCT t.id) FILTER (WHERE t.id IS NOT NULL) AS testcase_ids
-    FROM modules m
-    LEFT JOIN testcases t ON t.module_id = m.id
-    WHERE m.project_id = :projectId
-    GROUP BY m.id
-    ORDER BY m.display_order ASC, m.created_at DESC
-    `,
-    {
-      replacements: { projectId: projectNumericId },
+  for (const m of modules) {
+    try {
+      const created = await create({
+        projectId,
+        name: m.name,
+        description: m.description,
+        customFields: m.customFields,
+        createdBy,
+      });
+      results.push(created);
+    } catch (err) {
+      results.push({ error: err.message, data: m });
     }
-  );
+  }
 
-  return rows;
+  return results;
+}
+
+async function getAll(projectId, userId) {
+  const whereClause = { created_by: userId };
+
+  if (projectId) {
+    const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId);
+    let projectIdToUse = projectId;
+
+    if (!isUUID) {
+      const project = await Project.findOne({
+        where: { project_code: projectId, created_by: userId }
+      });
+
+      if (!project) {
+        throw new Error(`Project not found or unauthorized: ${projectId}`);
+      }
+
+      projectIdToUse = project.id;
+    }
+
+    whereClause.project_id = projectIdToUse;
+  }
+
+  const modules = await Module.findAll({
+    where: whereClause,
+    include: [
+      {
+        model: Project,
+        as: "project",
+        attributes: ["id", "name", "project_code"],
+        where: { created_by: userId }
+      },
+      {
+        model: Testcase,
+        as: "testcases",
+        attributes: ["id"],
+        required: false
+      }
+    ],
+    order: [["created_at", "DESC"]]
+  });
+
+  return modules.map((m) => {
+    const json = m.toJSON();
+
+    json.project_name = json.project?.name || null;
+    json.project_code = json.project?.project_code || null;
+
+    json.testcase_ids = Array.isArray(json.testcases)
+      ? json.testcases.map((t) => t.id)
+      : [];
+
+    json.testcase_count = json.testcase_ids.length;
+
+    delete json.project;
+    delete json.testcases;
+
+    return json;
+  });
 }
 
 /**
- * Get module by ID (with testcase count if needed)
+ * Get module by ID
  */
-async function getById(id) {
-  const moduleRow = await Module.findByPk(id, {
+async function getById(id, userId) {
+  const whereClause = { id, ...(userId && { created_by: userId }) };
+
+  const module = await Module.findOne({
+    where: whereClause,
     include: [
+      {
+        model: Project,
+        as: 'project',
+        attributes: ['id', 'name', 'project_code'],
+        ...(userId && { where: { created_by: userId } }),
+      },
       {
         model: Testcase,
         as: 'testcases',
-        attributes: ['id'],
+        attributes: ['id', 'title', 'steps', 'expected_result'],
       },
     ],
   });
 
-  if (!moduleRow) return null;
+  if (!module) return null;
 
-  const json = moduleRow.toJSON();
-  json.testcase_count = json.testcases ? json.testcases.length : 0;
-  json.testcase_ids = json.testcases ? json.testcases.map((t) => t.id) : [];
-  delete json.testcases;
+  const json = module.toJSON();
+  json.project_name = json.project?.name || null;
+  json.project_code = json.project?.project_code || null;
+
+  delete json.project;
 
   return json;
 }
@@ -147,62 +150,44 @@ async function getById(id) {
 /**
  * Update module
  */
-async function update(id, data) {
-  if (!id) {
-    throw new Error('Module ID is required');
-  }
+async function update(id, data, userId) {
+  const whereClause = { id, ...(userId && { created_by: userId }) };
 
-  const moduleRow = await Module.findByPk(id);
-  if (!moduleRow) return null;
+  const module = await Module.findOne({ where: whereClause });
+  if (!module) return null;
 
-  const updatable = {
+  const mapping = {
     name: 'name',
     description: 'description',
     customFields: 'custom_fields',
-    displayOrder: 'display_order',
-    isActive: 'is_active',
   };
 
   const updates = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    if (updatable[key] !== undefined) {
-      const column = updatable[key];
-      if (key === 'customFields') {
-        updates[column] = value || null; // JSONB
-      } else {
-        updates[column] = value;
-      }
+  for (const [camelKey, columnName] of Object.entries(mapping)) {
+    if (data.hasOwnProperty(camelKey)) {
+      updates[columnName] = data[camelKey];
     }
   }
 
-  if (Object.keys(updates).length === 0) {
-    return moduleRow.toJSON();
-  }
+  if (Object.keys(updates).length === 0) return module.toJSON();
 
   updates.updated_at = new Date();
 
-  await moduleRow.update(updates);
-  return moduleRow.toJSON();
+  await module.update(updates);
+  return module.toJSON();
 }
 
 /**
  * Delete module
  */
-async function remove(id) {
-  if (!id) {
-    throw new Error('Module ID is required');
-  }
+async function remove(id, userId) {
+  const whereClause = { id, ...(userId && { created_by: userId }) };
 
-  const deletedCount = await Module.destroy({
-    where: { id },
-  });
-
+  const deletedCount = await Module.destroy({ where: whereClause });
   return deletedCount > 0;
 }
 
 module.exports = {
-  getProjectId,
   create,
   createBulk,
   getAll,

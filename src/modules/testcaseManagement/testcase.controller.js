@@ -1,3 +1,4 @@
+// src/modules/testcaseManagement/testcase.controller.js
 const service = require('./testcase.service');
 const { success, error } = require('../../utils/response');
 
@@ -7,7 +8,9 @@ const { success, error } = require('../../utils/response');
 exports.getAll = async (req, res, next) => {
   try {
     const { projectId, moduleId, status } = req.query;
-    const data = await service.getAll({ projectId, moduleId, status });
+    const userId = req.user?.id || req.user?.userId;
+    
+    const data = await service.getAll({ projectId, moduleId, status, userId });
     return success(res, data);
   } catch (err) {
     next(err);
@@ -20,7 +23,9 @@ exports.getAll = async (req, res, next) => {
 exports.getExecuted = async (req, res, next) => {
   try {
     const { projectId, moduleId, status } = req.query;
-    const data = await service.getExecuted({ projectId, moduleId, status });
+    const userId = req.user?.id || req.user?.userId;
+    
+    const data = await service.getExecuted({ projectId, moduleId, status, userId });
     return success(res, data);
   } catch (err) {
     next(err);
@@ -33,7 +38,9 @@ exports.getExecuted = async (req, res, next) => {
 exports.getNonExecuted = async (req, res, next) => {
   try {
     const { projectId, moduleId } = req.query;
-    const data = await service.getNonExecuted({ projectId, moduleId });
+    const userId = req.user?.id || req.user?.userId;
+    
+    const data = await service.getNonExecuted({ projectId, moduleId, userId });
     return success(res, data);
   } catch (err) {
     next(err);
@@ -45,7 +52,8 @@ exports.getNonExecuted = async (req, res, next) => {
  */
 exports.getExecutionSummary = async (req, res, next) => {
   try {
-    const data = await service.getExecutionSummary();
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.getExecutionSummary(userId);
     return success(res, data);
   } catch (err) {
     next(err);
@@ -58,12 +66,13 @@ exports.getExecutionSummary = async (req, res, next) => {
 exports.getProjectExecutionStats = async (req, res, next) => {
   try {
     const { projectId } = req.params;
+    const userId = req.user?.id || req.user?.userId;
     
     if (!projectId) {
       return error(res, 'projectId is required', 400);
     }
     
-    const data = await service.getProjectExecutionStats(projectId);
+    const data = await service.getProjectExecutionStats(projectId, userId);
     return success(res, data);
   } catch (err) {
     next(err);
@@ -75,11 +84,12 @@ exports.getProjectExecutionStats = async (req, res, next) => {
  */
 exports.create = async (req, res, next) => {
   try {
-    const data = await service.create(req.body);
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.create(req.body, 0, userId);
     return success(res, data, 201);
   } catch (err) {
-    if (err.message.includes('required')) {
-      return error(res, err.message, 400);
+    if (err.message.includes('required') || err.message.includes('unauthorized')) {
+      return error(res, err.message, err.message.includes('unauthorized') ? 403 : 400);
     }
     next(err);
   }
@@ -90,9 +100,10 @@ exports.create = async (req, res, next) => {
  */
 exports.getById = async (req, res, next) => {
   try {
-    const data = await service.getById(req.params.id);
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.getById(req.params.id, userId);
     if (!data) {
-      return error(res, 'Testcase not found', 404);
+      return error(res, 'Testcase not found or unauthorized', 404);
     }
     return success(res, data);
   } catch (err) {
@@ -105,9 +116,10 @@ exports.getById = async (req, res, next) => {
  */
 exports.update = async (req, res, next) => {
   try {
-    const data = await service.update(req.params.id, req.body);
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.update(req.params.id, req.body, userId);
     if (!data) {
-      return error(res, 'Testcase not found', 404);
+      return error(res, 'Testcase not found or unauthorized', 404);
     }
     return success(res, data);
   } catch (err) {
@@ -120,9 +132,10 @@ exports.update = async (req, res, next) => {
  */
 exports.remove = async (req, res, next) => {
   try {
-    const ok = await service.remove(req.params.id);
+    const userId = req.user?.id || req.user?.userId;
+    const ok = await service.remove(req.params.id, userId);
     if (!ok) {
-      return error(res, 'Testcase not found', 404);
+      return error(res, 'Testcase not found or unauthorized', 404);
     }
     return success(res, { message: 'Testcase deleted successfully' });
   } catch (err) {
@@ -136,12 +149,13 @@ exports.remove = async (req, res, next) => {
 exports.bulkCreate = async (req, res, next) => {
   try {
     const { testcases } = req.body;
+    const userId = req.user?.id || req.user?.userId;
     
     if (!Array.isArray(testcases) || testcases.length === 0) {
       return error(res, 'testcases array is required', 400);
     }
     
-    const results = await service.bulkCreate(testcases);
+    const results = await service.bulkCreate(testcases, userId);
     return success(res, results, 201);
   } catch (err) {
     next(err);
@@ -154,12 +168,13 @@ exports.bulkCreate = async (req, res, next) => {
 exports.getStats = async (req, res, next) => {
   try {
     const { projectId } = req.query;
+    const userId = req.user?.id || req.user?.userId;
     
     if (!projectId) {
       return error(res, 'projectId is required', 400);
     }
     
-    const stats = await service.getStats(projectId);
+    const stats = await service.getStats(projectId, userId);
     return success(res, stats);
   } catch (err) {
     next(err);

@@ -1,5 +1,4 @@
-// src/modules/dashboard/dashboard.service.js (or similar)
-
+// src/modules/dashboard/dashboard.service.js
 const {
   Project,
   Testcase,
@@ -9,11 +8,12 @@ const {
 } = require('../../models');
 
 /**
- * Get global or per-project summary
+ * Get global or per-project summary (filtered by user)
  * @param {Object} params
  * @param {number|string} [params.projectId] - optional numeric project id
+ * @param {number|string} [params.userId] - user id for filtering
  */
-exports.getSummary = async ({ projectId }) => {
+exports.getSummary = async ({ projectId, userId }) => {
   // Normalize projectId (we assume numeric DB id now)
   const hasProjectFilter = projectId !== undefined && projectId !== null && String(projectId).trim() !== '';
   const projectIdNum = hasProjectFilter ? parseInt(projectId, 10) : null;
@@ -22,6 +22,10 @@ exports.getSummary = async ({ projectId }) => {
   const projectWhere = {};
   if (hasProjectFilter) {
     projectWhere.id = projectIdNum;
+  }
+  // Filter by user's created projects
+  if (userId) {
+    projectWhere.created_by = userId;
   }
 
   const [totalProjects, activeProjects] = await Promise.all([
@@ -35,10 +39,13 @@ exports.getSummary = async ({ projectId }) => {
   ]);
 
   // -------- Testcases --------
-  // Simpler than the old JOIN m.project_id: we rely on testcases.project_id
+  // We need to filter testcases by projects that belong to the user
   const testcaseWhere = {};
   if (hasProjectFilter) {
     testcaseWhere.project_id = projectIdNum;
+  }
+  if (userId) {
+    testcaseWhere.created_by = userId;
   }
 
   const totalTestcases = await Testcase.count({ where: testcaseWhere });
@@ -49,6 +56,10 @@ exports.getSummary = async ({ projectId }) => {
     // filter by related testRun.project_id
     execWhere['$testRun.project_id$'] = projectIdNum;
   }
+  // Also filter by user's projects
+  if (userId) {
+    execWhere['$testRun.project.created_by$'] = userId;
+  }
 
   const executionsRes = await TestExecution.findAll({
     where: execWhere,
@@ -56,7 +67,14 @@ exports.getSummary = async ({ projectId }) => {
       {
         model: TestRun,
         as: 'testRun',
-        attributes: [], // we don't need fields, only for filtering
+        attributes: [],
+        include: userId ? [
+          {
+            model: Project,
+            as: 'project',
+            attributes: [],
+          }
+        ] : [],
       },
     ],
     attributes: [
@@ -95,6 +113,7 @@ exports.getSummary = async ({ projectId }) => {
   return {
     scope: hasProjectFilter ? 'project' : 'global',
     projectId: hasProjectFilter ? projectIdNum : null,
+    userId: userId || null,
     projects: {
       total: totalProjects,
       active: activeProjects,

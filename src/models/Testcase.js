@@ -91,7 +91,7 @@ const Testcase = sequelize.define(
       allowNull: true,
     },
     project_id: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       allowNull: true,
     },
     created_at: {
@@ -104,6 +104,11 @@ const Testcase = sequelize.define(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
+    
+  created_by: {
+    type: DataTypes.UUID,
+    allowNull: false,
+},
   },
   {
     tableName: 'testcases',

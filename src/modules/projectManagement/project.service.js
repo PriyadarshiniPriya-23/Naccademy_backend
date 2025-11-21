@@ -27,10 +27,23 @@ async function create({
 
   // 1. Auto-generate project_code if not provided: PRJ-0001, PRJ-0002, ...
   let code = projectCode;
+
   if (!code) {
-    const count = await Project.count();
-    const num = count + 1;
-    code = 'PRJ-' + String(num).padStart(4, '0');
+    // get highest existing PRJ-XXXX
+    const latest = await Project.findOne({
+      order: [["project_code", "DESC"]],
+      attributes: ["project_code"]
+    });
+
+    let nextNumber = 1;
+
+    if (latest && latest.project_code) {
+      const parts = latest.project_code.split("-");
+      const num = parseInt(parts[1], 10); // "0005" → 5
+      nextNumber = num + 1;
+    }
+
+    code = "PRJ-" + String(nextNumber).padStart(4, "0");
   }
 
   // 2. Create project via Sequelize
@@ -41,7 +54,7 @@ async function create({
     domain: domain || null,
     subdomain: subdomain || null,
     status: status || 'ACTIVE',
-    created_by: createdBy || null,
+    created_by: createdBy ,
   });
 
   // If you want to return same shape as getAll (with created_by_name),
@@ -63,9 +76,17 @@ async function create({
   return json;
 }
 
-// GET ALL (with modules + testcases + created_by_name like old query)
-async function getAll() {
+// GET ALL - Filter by logged-in user
+async function getAll(userId) {
+  const whereClause = {};
+  
+  // Filter by user's created projects
+  if (userId) {
+    whereClause.created_by = userId;
+  }
+
   const projects = await Project.findAll({
+    where: whereClause,
     order: [['created_at', 'DESC']],
     include: [
       {
@@ -90,9 +111,17 @@ async function getAll() {
   });
 }
 
-// Get single project
-async function getById(id) {
-  const project = await Project.findByPk(id, {
+// Get single project - Filter by user
+async function getById(id, userId) {
+  const whereClause = { id };
+  
+  // Filter by user's created projects
+  if (userId) {
+    whereClause.created_by = userId;
+  }
+
+  const project = await Project.findOne({
+    where: whereClause,
     include: [
       {
         model: User,
@@ -116,9 +145,16 @@ async function getById(id) {
   return json;
 }
 
-// UPDATE (same API as old: data has camelCase keys)
-async function update(id, data) {
-  const project = await Project.findByPk(id);
+// UPDATE - Only allow updating own projects
+async function update(id, data, userId) {
+  const whereClause = { id };
+  
+  // Filter by user's created projects
+  if (userId) {
+    whereClause.created_by = userId;
+  }
+
+  const project = await Project.findOne({ where: whereClause });
   if (!project) return null;
 
   const mapping = {
@@ -148,10 +184,17 @@ async function update(id, data) {
   return project;
 }
 
-// DELETE
-async function remove(id) {
+// DELETE - Only allow deleting own projects
+async function remove(id, userId) {
+  const whereClause = { id };
+  
+  // Filter by user's created projects
+  if (userId) {
+    whereClause.created_by = userId;
+  }
+
   const deletedCount = await Project.destroy({
-    where: { id },
+    where: whereClause,
   });
 
   return deletedCount > 0;
@@ -164,5 +207,3 @@ module.exports = {
   update,
   remove,
 };
-
-

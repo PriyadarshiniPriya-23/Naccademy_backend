@@ -44,43 +44,40 @@ async function generateTestCaseId(projectId, retryCount = 0) {
 }
 
 /**
- * Get all testcases with filters
+ * Get all testcases with filters and user ownership
  */
-async function getAll({ projectId, moduleId, status }) {
-  const where = {};
+async function getAll({ projectId, moduleId, status, userId }) {
+  const where = { created_by: userId }; // ⭐ Only user's testcases
 
   if (projectId) where.project_id = projectId;
   if (moduleId) where.module_id = moduleId;
   if (status) where.status = status;
 
-  const list = await Testcase.findAll({
+  const testcases = await Testcase.findAll({
     where,
     include: [
-      { model: Module, as: 'module', attributes: ['id', 'name'] },
-      { model: Project, as: 'project', attributes: ['id', 'name', 'project_code'] },
-    ],
-    order: [
-      ['creation_date', 'DESC'],
-      ['id', 'DESC'],
-    ],
+      {
+        model: Project,
+        as: 'project',
+        attributes: ['id', 'name', 'project_code'],
+        where: { created_by: userId }, // ⭐ Only user’s own project
+      },
+      {
+        model: Module,
+        as: 'module',
+        attributes: ['id', 'name'],
+        where: { created_by: userId }, // ⭐ Only user’s own modules
+      }
+    ]
   });
 
-  // Flatten module/project like your old raw SQL
-  return list.map((t) => {
-    const json = t.toJSON();
-    json.module_name = json.module ? json.module.name : null;
-    json.project_name = json.project ? json.project.name : null;
-    json.project_code = json.project ? json.project.project_code : null;
-    delete json.module;
-    delete json.project;
-    return json;
-  });
+  return testcases;
 }
 
 /**
  * Get executed testcases (Pass or Fail status)
  */
-async function getExecuted({ projectId, moduleId, status }) {
+async function getExecuted({ projectId, moduleId, status, userId }) {
   const where = {
     status: ['Pass', 'Fail'],
   };
@@ -90,12 +87,27 @@ async function getExecuted({ projectId, moduleId, status }) {
   if (status && (status === 'Pass' || status === 'Fail')) {
     where.status = status;
   }
+  if (userId) where.created_by = userId;
 
   const list = await Testcase.findAll({
     where,
     include: [
-      { model: Module, as: 'module', attributes: ['id', 'name'] },
-      { model: Project, as: 'project', attributes: ['id', 'name', 'project_code'] },
+      { 
+        model: Module, 
+        as: 'module', 
+        attributes: ['id', 'name'],
+        ...(userId && {
+          where: { created_by: userId }
+        })
+      },
+      { 
+        model: Project, 
+        as: 'project', 
+        attributes: ['id', 'name', 'project_code'],
+        ...(userId && {
+          where: { created_by: userId }
+        })
+      },
     ],
     order: [
       ['execution_date', 'DESC'],
@@ -118,19 +130,34 @@ async function getExecuted({ projectId, moduleId, status }) {
 /**
  * Get non-executed testcases (Not Executed status)
  */
-async function getNonExecuted({ projectId, moduleId }) {
+async function getNonExecuted({ projectId, moduleId, userId }) {
   const where = {
     status: 'Not Executed',
   };
 
   if (projectId) where.project_id = projectId;
   if (moduleId) where.module_id = moduleId;
+  if (userId) where.created_by = userId;
 
   const list = await Testcase.findAll({
     where,
     include: [
-      { model: Module, as: 'module', attributes: ['id', 'name'] },
-      { model: Project, as: 'project', attributes: ['id', 'name', 'project_code'] },
+      { 
+        model: Module, 
+        as: 'module', 
+        attributes: ['id', 'name'],
+        ...(userId && {
+          where: { created_by: userId }
+        })
+      },
+      { 
+        model: Project, 
+        as: 'project', 
+        attributes: ['id', 'name', 'project_code'],
+        ...(userId && {
+          where: { created_by: userId }
+        })
+      },
     ],
     order: [
       ['creation_date', 'DESC'],
@@ -150,10 +177,11 @@ async function getNonExecuted({ projectId, moduleId }) {
 }
 
 /**
- * Get execution summary for all ACTIVE projects
- * (Uses sequelize.query but no custom pg client)
+ * Get execution summary for all ACTIVE projects (filtered by user)
  */
-async function getExecutionSummary() {
+async function getExecutionSummary(userId) {
+  const userFilter = userId ? `AND p.created_by = :userId` : '';
+  
   const [rows] = await sequelize.query(`
     SELECT 
       p.id as project_id,
@@ -166,11 +194,13 @@ async function getExecutionSummary() {
       COUNT(CASE WHEN t.status = 'Not Executed' THEN 1 END) as not_executed_count
     FROM projects p
     LEFT JOIN testcases t ON p.id = t.project_id
-    WHERE p.status = 'ACTIVE'
+    WHERE p.status = 'ACTIVE' ${userFilter}
     GROUP BY p.id, p.name, p.project_code
     HAVING COUNT(t.id) > 0
     ORDER BY p.name
-  `);
+  `, {
+    replacements: { userId },
+  });
 
   return rows;
 }
@@ -178,7 +208,9 @@ async function getExecutionSummary() {
 /**
  * Get execution summary for a specific project
  */
-async function getProjectExecutionStats(projectId) {
+async function getProjectExecutionStats(projectId, userId) {
+  const userFilter = userId ? `AND p.created_by = :userId` : '';
+  
   const [rows] = await sequelize.query(
     `
     SELECT 
@@ -192,11 +224,11 @@ async function getProjectExecutionStats(projectId) {
       COUNT(CASE WHEN t.status = 'Not Executed' THEN 1 END) as not_executed_count
     FROM projects p
     LEFT JOIN testcases t ON p.id = t.project_id
-    WHERE p.id = :projectId
+    WHERE p.id = :projectId ${userFilter}
     GROUP BY p.id, p.name, p.project_code
     `,
     {
-      replacements: { projectId },
+      replacements: { projectId, userId },
     }
   );
 
@@ -217,7 +249,7 @@ async function getProjectExecutionStats(projectId) {
 /**
  * Create new testcase with retry logic for duplicate test_case_id
  */
-async function create(data, retryCount = 0) {
+async function create(data, retryCount = 0, userId = null) {
   const MAX_RETRIES = 5;
 
   const {
@@ -242,6 +274,24 @@ async function create(data, retryCount = 0) {
   if (!moduleId) throw new Error('moduleId is required');
   if (!testScenario) throw new Error('testScenario is required');
 
+  // Verify project belongs to user
+  if (userId) {
+    const project = await Project.findOne({
+      where: { id: projectId, created_by: userId }
+    });
+    if (!project) {
+      throw new Error('Project not found or unauthorized');
+    }
+
+    // Verify module belongs to user
+    const module = await Module.findOne({
+      where: { id: moduleId, created_by: userId }
+    });
+    if (!module) {
+      throw new Error('Module not found or unauthorized');
+    }
+  }
+
   const testCaseId = await generateTestCaseId(projectId, retryCount);
 
   try {
@@ -260,11 +310,11 @@ async function create(data, retryCount = 0) {
       priority: priority || 'Medium / P2',
       status: status || 'Not Executed',
       test_type: testType || null,
-      // creation_date: default in DB (CURRENT_DATE) or model
       execution_date: executionDate || null,
       build_version: buildVersion || null,
       test_data: testData || null,
       comments: comments || null,
+      created_by: userId ,
     });
 
     return testcase.toJSON();
@@ -277,7 +327,7 @@ async function create(data, retryCount = 0) {
       await new Promise((resolve) =>
         setTimeout(resolve, Math.pow(2, retryCount) * 100)
       );
-      return create(data, retryCount + 1);
+      return create(data, retryCount + 1, userId);
     }
 
     if (err.original?.code === '23505' && retryCount >= MAX_RETRIES) {
@@ -295,11 +345,29 @@ async function create(data, retryCount = 0) {
 /**
  * Get testcase by ID
  */
-async function getById(id) {
-  const testcase = await Testcase.findByPk(id, {
+async function getById(id, userId) {
+  const whereClause = { id };
+  if (userId) whereClause.created_by = userId;
+
+  const testcase = await Testcase.findOne({
+    where: whereClause,
     include: [
-      { model: Module, as: 'module', attributes: ['id', 'name'] },
-      { model: Project, as: 'project', attributes: ['id', 'name', 'project_code'] },
+      { 
+        model: Module, 
+        as: 'module', 
+        attributes: ['id', 'name'],
+        ...(userId && {
+          where: { created_by: userId }
+        })
+      },
+      { 
+        model: Project, 
+        as: 'project', 
+        attributes: ['id', 'name', 'project_code'],
+        ...(userId && {
+          where: { created_by: userId }
+        })
+      },
     ],
   });
 
@@ -318,8 +386,11 @@ async function getById(id) {
 /**
  * Update testcase
  */
-async function update(id, data) {
-  const testcase = await Testcase.findByPk(id);
+async function update(id, data, userId) {
+  const whereClause = { id };
+  if (userId) whereClause.created_by = userId;
+
+  const testcase = await Testcase.findOne({ where: whereClause });
   if (!testcase) return null;
 
   const allowedFields = {
@@ -367,9 +438,12 @@ async function update(id, data) {
 /**
  * Delete testcase
  */
-async function remove(id) {
+async function remove(id, userId) {
+  const whereClause = { id };
+  if (userId) whereClause.created_by = userId;
+
   const deletedCount = await Testcase.destroy({
-    where: { id },
+    where: whereClause,
   });
   return deletedCount > 0;
 }
@@ -377,11 +451,11 @@ async function remove(id) {
 /**
  * Bulk create testcases
  */
-async function bulkCreate(testcases) {
+async function bulkCreate(testcases, userId) {
   const results = [];
   for (const tc of testcases) {
     try {
-      const created = await create(tc);
+      const created = await create(tc, 0, userId);
       results.push(created);
     } catch (err) {
       console.error('❌ Failed to create testcase:', err.message);
@@ -394,20 +468,23 @@ async function bulkCreate(testcases) {
 /**
  * Get testcase statistics
  */
-async function getStats(projectId) {
+async function getStats(projectId, userId) {
+  const userFilter = userId ? `AND p.created_by = :userId` : '';
+  
   const [rows] = await sequelize.query(
     `
     SELECT 
       COUNT(*) as total,
-      COUNT(CASE WHEN status = 'Pass' THEN 1 END) as passed,
-      COUNT(CASE WHEN status = 'Fail' THEN 1 END) as failed,
-      COUNT(CASE WHEN status = 'Not Executed' THEN 1 END) as not_executed,
-      COUNT(CASE WHEN status = 'Blocked' THEN 1 END) as blocked
-    FROM testcases
-    WHERE project_id = :projectId
+      COUNT(CASE WHEN t.status = 'Pass' THEN 1 END) as passed,
+      COUNT(CASE WHEN t.status = 'Fail' THEN 1 END) as failed,
+      COUNT(CASE WHEN t.status = 'Not Executed' THEN 1 END) as not_executed,
+      COUNT(CASE WHEN t.status = 'Blocked' THEN 1 END) as blocked
+    FROM testcases t
+    JOIN projects p ON t.project_id = p.id
+    WHERE t.project_id = :projectId ${userFilter}
     `,
     {
-      replacements: { projectId },
+      replacements: { projectId, userId },
     }
   );
 

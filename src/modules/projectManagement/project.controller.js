@@ -5,8 +5,8 @@ const { success, error } = require('../../utils/response');
 // CREATE PROJECT
 exports.create = async (req, res, next) => {
   try {
-    // from JWT middleware (if present)
-    const createdBy = req.user?.userId || null;
+    // from JWT middleware
+    const createdBy = req.user?.id || req.user?.userId || null;
 
     const data = await service.create({ ...req.body, createdBy });
     return success(res, data, 201);
@@ -21,20 +21,22 @@ exports.create = async (req, res, next) => {
   }
 };
 
-// GET ALL PROJECTS
+// GET ALL PROJECTS - Filter by logged-in user
 exports.getAll = async (req, res, next) => {
   try {
-    const data = await service.getAll();
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.getAll(userId);
     return success(res, data, 200);
   } catch (err) {
     next(err);
   }
 };
 
-// GET PROJECT BY ID
+// GET PROJECT BY ID - Filter by logged-in user
 exports.getById = async (req, res, next) => {
   try {
-    const data = await service.getById(req.params.id);
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.getById(req.params.id, userId);
     if (!data) {
       return error(res, 'Project not found', 404);
     }
@@ -44,12 +46,13 @@ exports.getById = async (req, res, next) => {
   }
 };
 
-// UPDATE PROJECT
+// UPDATE PROJECT - Only own projects
 exports.update = async (req, res, next) => {
   try {
-    const data = await service.update(req.params.id, req.body);
+    const userId = req.user?.id || req.user?.userId;
+    const data = await service.update(req.params.id, req.body, userId);
     if (!data) {
-      return error(res, 'Project not found', 404);
+      return error(res, 'Project not found or unauthorized', 404);
     }
     return success(res, data, 200);
   } catch (err) {
@@ -60,18 +63,16 @@ exports.update = async (req, res, next) => {
   }
 };
 
-// DELETE PROJECT
+// DELETE PROJECT - Only own projects
 exports.remove = async (req, res, next) => {
   try {
-    const ok = await service.remove(req.params.id);
+    const userId = req.user?.id || req.user?.userId;
+    const ok = await service.remove(req.params.id, userId);
     if (!ok) {
-      return error(res, 'Project not found', 404);
+      return error(res, 'Project not found or unauthorized', 404);
     }
     return success(res, { message: 'Deleted' }, 200);
   } catch (err) {
     next(err);
   }
 };
-
-
-

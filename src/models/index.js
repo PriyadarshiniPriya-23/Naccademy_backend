@@ -36,6 +36,12 @@ db.Module.hasMany(db.Testcase, {
   as: 'testcases',
 });
 
+db.Module.belongsTo(db.User, {
+  foreignKey: 'created_by',
+  as: 'creator',
+});
+
+
 db.Testcase.belongsTo(db.Module, {
   foreignKey: 'module_id',
   as: 'module',
@@ -49,6 +55,15 @@ db.Project.hasMany(db.Testcase, {
 db.Testcase.belongsTo(db.Project, {
   foreignKey: 'project_id',
   as: 'project',
+});
+db.Testcase.belongsTo(db.User, {
+  foreignKey: 'created_by',
+  as: 'creator',
+});
+
+db.User.hasMany(db.Testcase, {
+  foreignKey: 'created_by',
+  as: 'testcases',
 });
 
 db.sequelize = sequelize;

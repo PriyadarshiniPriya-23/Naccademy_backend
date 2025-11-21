@@ -10,7 +10,7 @@ const Module = sequelize.define(
       autoIncrement: true,
     },
     project_id: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       allowNull: false,
     },
     name: {
@@ -44,6 +44,11 @@ const Module = sequelize.define(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
+    created_by: {
+  type: DataTypes.UUID,
+  allowNull: false,
+},
+
   },
   {
     tableName: 'modules',
