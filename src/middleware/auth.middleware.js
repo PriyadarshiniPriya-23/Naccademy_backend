@@ -1,13 +1,24 @@
 const jwt = require('jsonwebtoken');
+const { User } = require('../models');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
 
 /**
  * Middleware to authenticate JWT token
  */
-function authenticateToken(req, res, next) {
+async function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1]; // Bearer TOKEN
+  
+  // Support both "Bearer TOKEN" and just "TOKEN"
+  let token = null;
+  
+  if (authHeader) {
+    if (authHeader.startsWith('Bearer ')) {
+      token = authHeader.substring(7); // Remove "Bearer " prefix
+    } else {
+      token = authHeader; // Use as-is if no Bearer prefix
+    }
+  }
 
   if (!token) {
     return res.status(401).json({
@@ -16,16 +27,35 @@ function authenticateToken(req, res, next) {
     });
   }
 
-  jwt.verify(token, JWT_SECRET, (err, user) => {
+  jwt.verify(token, JWT_SECRET, async (err, decoded) => {
     if (err) {
+      console.error('JWT verification error:', err.message);
       return res.status(403).json({
         success: false,
         message: 'Invalid or expired token',
       });
     }
 
-    req.user = user; // Attach user info to request
-    next();
+    try {
+      // Fetch full user object from database
+      const user = await User.findByPk(decoded.id);
+      
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          message: 'User not found',
+        });
+      }
+
+      req.user = user; // Attach Sequelize model instance
+      next();
+    } catch (error) {
+      console.error('Auth middleware error:', error);
+      return res.status(500).json({
+        success: false,
+        message: 'Authentication failed',
+      });
+    }
   });
 }
 
