@@ -7,6 +7,7 @@ const projectRoutes = require('./modules/projectManagement/project.route');
 const moduleRoutes = require('./modules/moduleManagement/module.route');
 const testcaseRoutes = require('./modules/testcaseManagement/testcase.route');
 const defectRoutes = require('./modules/defectManagement/defect.route');
+const superadminRoutes = require('./modules/superadmin/superadmin.route');
 
 const app = express();
 
@@ -26,6 +27,7 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/modules', moduleRoutes);
 app.use('/api/testcases', testcaseRoutes);
 app.use('/api/defects', defectRoutes);
+app.use('/api/superadmin', superadminRoutes);
 
 // 404 handler
 app.use((req, res) => {

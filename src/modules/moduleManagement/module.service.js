@@ -52,19 +52,26 @@ async function createBulk(projectId, modules, createdBy) {
 }
 
 async function getAll(projectId, userId) {
-  const whereClause = {}; // Remove: { created_by: userId }
+  const whereClause = {};
 
   if (projectId) {
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId);
     let projectIdToUse = projectId;
 
     if (!isUUID) {
+      // It's a project_code, need to resolve it
+      const projectWhere = { project_code: projectId };
+      // Only add created_by filter if userId is provided
+      if (userId) {
+        projectWhere.created_by = userId;
+      }
+
       const project = await Project.findOne({
-        where: { project_code: projectId, created_by: userId }
+        where: projectWhere
       });
 
       if (!project) {
-        throw new Error(`Project not found or unauthorized: ${projectId}`);
+        throw new Error(`Project not found: ${projectId}`);
       }
 
       projectIdToUse = project.id;
@@ -80,7 +87,6 @@ async function getAll(projectId, userId) {
         model: Project,
         as: "project",
         attributes: ["id", "name", "project_code"],
-        // Remove: where: { created_by: userId }
       },
       {
         model: Testcase,
