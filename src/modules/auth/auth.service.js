@@ -10,28 +10,39 @@ const JWT_EXPIRES_IN = '24h';
  * Register new user
  */
 async function register({ name, email, password, role }) {
+  // Validate role
+  const validRoles = ['ADMIN', 'ENROLLED', 'NON_ENROLLED'];
+  if (role && !validRoles.includes(role)) {
+    const err = new Error('Invalid role. Must be ADMIN, ENROLLED, or NON_ENROLLED');
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+
   // Check if user already exists
   const existingUser = await User.findOne({ where: { email } });
   if (existingUser) {
-    throw new Error('User with this email already exists');
+    const err = new Error('User with this email already exists');
+    err.code = 'EMAIL_EXISTS';
+    throw err;
   }
 
   // Hash password
   const salt = await bcrypt.genSalt(10);
   const passwordHash = await bcrypt.hash(password, salt);
 
-  // Create user
+  // Create user (default role: NON_ENROLLED)
   const user = await User.create({
     name,
     email,
     password_hash: passwordHash,
-    role: role || 'TESTER',
+    role: role || 'NON_ENROLLED',
   });
 
   // Generate token
   const token = jwt.sign(
     {
       id: user.id,
+      userId: user.id, // Include both for compatibility
       email: user.email,
       role: user.role,
     },
@@ -57,19 +68,24 @@ async function login({ email, password }) {
   // Find user
   const user = await User.findOne({ where: { email } });
   if (!user) {
-    throw new Error('Invalid email or password');
+    const err = new Error('Invalid email or password');
+    err.code = 'INVALID_CREDENTIALS';
+    throw err;
   }
 
   // Verify password
   const isValidPassword = await bcrypt.compare(password, user.password_hash);
   if (!isValidPassword) {
-    throw new Error('Invalid email or password');
+    const err = new Error('Invalid email or password');
+    err.code = 'INVALID_CREDENTIALS';
+    throw err;
   }
 
   // Generate token
   const token = jwt.sign(
     {
       id: user.id,
+      userId: user.id, // Include both for compatibility
       email: user.email,
       role: user.role,
     },

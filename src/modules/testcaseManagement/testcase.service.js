@@ -249,6 +249,9 @@ async function getProjectExecutionStats(projectId, userId) {
 /**
  * Create new testcase with retry logic for duplicate test_case_id
  */
+/**
+ * Create new testcase with retry logic for duplicate test_case_id
+ */
 async function create(data, retryCount = 0, userId = null) {
   const MAX_RETRIES = 5;
 
@@ -274,15 +277,22 @@ async function create(data, retryCount = 0, userId = null) {
   if (!moduleId) throw new Error('moduleId is required');
   if (!testScenario) throw new Error('testScenario is required');
 
-  // Comment out user verification
-  // if (userId) {
-  //   const project = await Project.findOne({
-  //     where: { id: projectId, created_by: userId }
-  //   });
-  //   if (!project) {
-  //     throw new Error('Project not found or unauthorized');
-  //   }
-  // }
+  // ✅ ADD: Verify user has access to the project (either owner or assignee)
+  if (userId) {
+    const project = await Project.findOne({
+      where: {
+        id: projectId,
+        [Sequelize.Op.or]: [
+          { created_by: userId },
+          { assigned_to: userId }
+        ]
+      }
+    });
+    
+    if (!project) {
+      throw new Error('Project not found or unauthorized');
+    }
+  }
 
   const testCaseId = await generateTestCaseId(projectId, retryCount);
 
@@ -306,7 +316,7 @@ async function create(data, retryCount = 0, userId = null) {
       build_version: buildVersion || null,
       test_data: testData || null,
       comments: comments || null,
-      created_by: userId || null, // Make optional
+      created_by: userId || null,
     });
 
     return testcase.toJSON();

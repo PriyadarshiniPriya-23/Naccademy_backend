@@ -7,7 +7,7 @@ const {
   Sequelize,
 } = require('../../models');
 
-// CREATE (Sequelize version, but same API as old service)
+// CREATE
 async function create({
   projectCode,
   name,
@@ -26,11 +26,10 @@ async function create({
     throw err;
   }
 
-  // 1. Auto-generate project_code if not provided: PRJ-0001, PRJ-0002, ...
+  // 1. Auto-generate project_code if not provided
   let code = projectCode;
 
   if (!code) {
-    // get highest existing PRJ-XXXX
     const latest = await Project.findOne({
       order: [["project_code", "DESC"]],
       attributes: ["project_code"]
@@ -40,16 +39,15 @@ async function create({
 
     if (latest && latest.project_code) {
       const parts = latest.project_code.split("-");
-      const num = parseInt(parts[1], 10); // "0005" → 5
+      const num = parseInt(parts[1], 10);
       nextNumber = num + 1;
     }
 
     code = "PRJ-" + String(nextNumber).padStart(4, "0");
   }
 
-  // 2. Create project via Sequelize
+  // 2. Create project with new fields
   const project = await Project.create({
-    // DO NOT set id here!
     project_code: code,
     name,
     app_url_or_name: appUrlOrName || null,
@@ -58,10 +56,11 @@ async function create({
     status: status || 'ACTIVE',
     created_by: createdBy || null,
     description: description || null,
+    project_type: 'PERSONAL', // Always PERSONAL when created by user
+    is_assigned: false,
+    assigned_to: null,
   });
 
-  // If you want to return same shape as getAll (with created_by_name),
-  // you can reload with the creator included:
   const withCreator = await Project.findByPk(project.id, {
     include: [
       {
@@ -79,13 +78,41 @@ async function create({
   return json;
 }
 
-// GET ALL - Filter by logged-in user
-async function getAll(userId) {
-  const whereClause = {};
-  
-  // Filter by user's created projects
-  if (userId) {
-    whereClause.created_by = userId;
+// GET ALL - Filter by type and user
+
+// GET ALL - Filter by type and user
+async function getAll(userId, queryParams = {}) {
+  // ✅ ADD: Validate userId
+  if (!userId) {
+    const err = new Error('User ID is required');
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { type } = queryParams; // 'personal' or 'assigned'
+
+  let whereClause = {};
+
+  if (type === 'personal') {
+    // Fetch user's own projects
+    whereClause = {
+      created_by: userId,
+      project_type: 'PERSONAL'
+    };
+  } else if (type === 'assigned') {
+    // Fetch projects assigned to user (for ENROLLED users)
+    whereClause = {
+      assigned_to: userId,
+      project_type: 'ASSIGNED',
+      is_assigned: true
+    };
+  } else {
+    // Default: fetch personal projects
+    whereClause = {
+      created_by: userId,
+      project_type: 'PERSONAL'
+    };
   }
 
   const projects = await Project.findAll({
@@ -105,7 +132,6 @@ async function getAll(userId) {
     ],
   });
 
-  // add created_by_name to match old raw query
   return projects.map((p) => {
     const json = p.toJSON();
     json.created_by_name = json.creator ? json.creator.name : null;
@@ -114,17 +140,16 @@ async function getAll(userId) {
   });
 }
 
-// Get single project - Filter by user
+// Get single project - Check access rights
 async function getById(id, userId) {
-  const whereClause = { id };
-  
-  // Filter by user's created projects
-  if (userId) {
-    whereClause.created_by = userId;
-  }
-
   const project = await Project.findOne({
-    where: whereClause,
+    where: {
+      id,
+      [Sequelize.Op.or]: [
+        { created_by: userId }, // User's own project
+        { assigned_to: userId }  // Assigned to user
+      ]
+    },
     include: [
       {
         model: User,
@@ -148,16 +173,16 @@ async function getById(id, userId) {
   return json;
 }
 
-// UPDATE - Only allow updating own projects
+// UPDATE - Only allow updating own PERSONAL projects
 async function update(id, data, userId) {
-  const whereClause = { id };
-  
-  // Filter by user's created projects
-  if (userId) {
-    whereClause.created_by = userId;
-  }
+  const project = await Project.findOne({
+    where: {
+      id,
+      created_by: userId,
+      project_type: 'PERSONAL' // Can't update assigned projects
+    }
+  });
 
-  const project = await Project.findOne({ where: whereClause });
   if (!project) return null;
 
   const mapping = {
@@ -167,6 +192,7 @@ async function update(id, data, userId) {
     domain: 'domain',
     subdomain: 'subdomain',
     status: 'status',
+    description: 'description',
   };
 
   const updates = {};
@@ -177,7 +203,6 @@ async function update(id, data, userId) {
   }
 
   if (Object.keys(updates).length === 0) {
-    // nothing to update – just return current project
     return project;
   }
 
@@ -187,20 +212,62 @@ async function update(id, data, userId) {
   return project;
 }
 
-// DELETE - Only allow deleting own projects
+// DELETE - Only allow deleting own PERSONAL projects
 async function remove(id, userId) {
-  const whereClause = { id };
-  
-  // Filter by user's created projects
-  if (userId) {
-    whereClause.created_by = userId;
-  }
-
   const deletedCount = await Project.destroy({
-    where: whereClause,
+    where: {
+      id,
+      created_by: userId,
+      project_type: 'PERSONAL' // Can't delete assigned projects
+    }
   });
 
   return deletedCount > 0;
+}
+
+// ADMIN: ASSIGN PROJECT TO ENROLLED USER
+async function assignProjectToUser(projectId, targetUserId) {
+  const sourceProject = await Project.findByPk(projectId);
+  
+  if (!sourceProject) {
+    const err = new Error('Project not found');
+    err.code = 'NOT_FOUND';
+    err.statusCode = 404;
+    throw err;
+  }
+
+  // Check if target user exists and is ENROLLED
+  const targetUser = await User.findByPk(targetUserId);
+  if (!targetUser) {
+    const err = new Error('Target user not found');
+    err.code = 'NOT_FOUND';
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (targetUser.role !== 'ENROLLED') {
+    const err = new Error('Can only assign projects to ENROLLED users');
+    err.code = 'VALIDATION_ERROR';
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Create assigned copy of the project
+  const assignedProject = await Project.create({
+    project_code: sourceProject.project_code + '-ASSIGNED',
+    name: sourceProject.name,
+    app_url_or_name: sourceProject.app_url_or_name,
+    domain: sourceProject.domain,
+    subdomain: sourceProject.subdomain,
+    status: sourceProject.status,
+    description: sourceProject.description,
+    created_by: sourceProject.created_by,
+    project_type: 'ASSIGNED',
+    is_assigned: true,
+    assigned_to: targetUserId,
+  });
+
+  return assignedProject;
 }
 
 module.exports = {
@@ -209,4 +276,5 @@ module.exports = {
   getById,
   update,
   remove,
+  assignProjectToUser,
 };

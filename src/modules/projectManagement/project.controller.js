@@ -5,9 +5,7 @@ const { success, error } = require('../../utils/response');
 // CREATE PROJECT
 exports.create = async (req, res, next) => {
   try {
-    // from JWT middleware
     const createdBy = req.user?.id || req.user?.userId || null;
-
     const data = await service.create({ ...req.body, createdBy });
     return success(res, data, 201);
   } catch (err) {
@@ -21,24 +19,37 @@ exports.create = async (req, res, next) => {
   }
 };
 
-// GET ALL PROJECTS - Filter by logged-in user
+// GET ALL PROJECTS - Support type query param
 exports.getAll = async (req, res, next) => {
   try {
     const userId = req.user?.id || req.user?.userId;
-    const data = await service.getAll(userId);
+    
+    // ✅ ADD: Validate userId exists
+    if (!userId) {
+      return error(res, 'User authentication required', 401);
+    }
+    
+    const queryParams = req.query; // { type: 'personal' | 'assigned' }
+    const data = await service.getAll(userId, queryParams);
     return success(res, data, 200);
   } catch (err) {
     next(err);
   }
 };
 
-// GET PROJECT BY ID - Filter by logged-in user
+// GET PROJECT BY ID
 exports.getById = async (req, res, next) => {
   try {
     const userId = req.user?.id || req.user?.userId;
+    
+    // ✅ ADD: Validate userId exists
+    if (!userId) {
+      return error(res, 'User authentication required', 401);
+    }
+    
     const data = await service.getById(req.params.id, userId);
     if (!data) {
-      return error(res, 'Project not found', 404);
+      return error(res, 'Project not found or access denied', 404);
     }
     return success(res, data, 200);
   } catch (err) {
@@ -46,10 +57,16 @@ exports.getById = async (req, res, next) => {
   }
 };
 
-// UPDATE PROJECT - Only own projects
+// UPDATE PROJECT
 exports.update = async (req, res, next) => {
   try {
     const userId = req.user?.id || req.user?.userId;
+    
+    // ✅ ADD: Validate userId exists
+    if (!userId) {
+      return error(res, 'User authentication required', 401);
+    }
+    
     const data = await service.update(req.params.id, req.body, userId);
     if (!data) {
       return error(res, 'Project not found or unauthorized', 404);
@@ -63,16 +80,44 @@ exports.update = async (req, res, next) => {
   }
 };
 
-// DELETE PROJECT - Only own projects
+// DELETE PROJECT
 exports.remove = async (req, res, next) => {
   try {
     const userId = req.user?.id || req.user?.userId;
+    
+    // ✅ ADD: Validate userId exists
+    if (!userId) {
+      return error(res, 'User authentication required', 401);
+    }
+    
     const ok = await service.remove(req.params.id, userId);
     if (!ok) {
       return error(res, 'Project not found or unauthorized', 404);
     }
-    return success(res, { message: 'Deleted' }, 200);
+    return success(res, { message: 'Project deleted successfully' }, 200);
   } catch (err) {
+    next(err);
+  }
+};
+
+// ADMIN: ASSIGN PROJECT TO USER
+exports.assignProject = async (req, res, next) => {
+  try {
+    const { projectId, userId: targetUserId } = req.body;
+    
+    if (!projectId || !targetUserId) {
+      return error(res, 'projectId and userId are required', 400);
+    }
+    
+    const assignedProject = await service.assignProjectToUser(projectId, targetUserId);
+    return success(res, assignedProject, 201);
+  } catch (err) {
+    if (err.code === 'NOT_FOUND') {
+      return error(res, err.message, 404);
+    }
+    if (err.code === 'VALIDATION_ERROR') {
+      return error(res, err.message, 400);
+    }
     next(err);
   }
 };

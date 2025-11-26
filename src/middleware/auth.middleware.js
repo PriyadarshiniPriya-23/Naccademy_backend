@@ -8,10 +8,10 @@ const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-producti
  */
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
-  
+
   // Support both "Bearer TOKEN" and just "TOKEN"
   let token = null;
-  
+
   if (authHeader) {
     if (authHeader.startsWith('Bearer ')) {
       token = authHeader.substring(7); // Remove "Bearer " prefix
@@ -39,7 +39,7 @@ async function authenticateToken(req, res, next) {
     try {
       // Fetch full user object from database
       const user = await User.findByPk(decoded.id);
-      
+
       if (!user) {
         return res.status(401).json({
           success: false,
@@ -47,7 +47,7 @@ async function authenticateToken(req, res, next) {
         });
       }
 
-      req.user = user; // Attach Sequelize model instance
+      req.user = user; // Attach Sequelize instance with full user details
       next();
     } catch (error) {
       console.error('Auth middleware error:', error);

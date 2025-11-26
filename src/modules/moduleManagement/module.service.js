@@ -8,15 +8,31 @@ async function create({ projectId, name, description, customFields, createdBy })
   if (!projectId) throw new Error('projectId is required');
   if (!name) throw new Error('name is required');
 
-  const project = await Project.findOne({ where: { id: projectId } });
-  if (!project) throw new Error('Project not found');
+  // Check if user has access to project
+  const project = await Project.findOne({
+    where: {
+      id: projectId,
+      [Sequelize.Op.or]: [
+        { created_by: createdBy },
+        { assigned_to: createdBy }
+      ]
+    }
+  });
+
+  if (!project) throw new Error('Project not found or unauthorized');
+
+  // Determine module type
+  const moduleType = project.project_type === 'ASSIGNED' ? 'ASSIGNED' : 'PERSONAL';
+  const assignedTo = project.project_type === 'ASSIGNED' ? createdBy : null;
 
   const module = await Module.create({
     project_id: projectId,
     name,
     description: description || null,
     custom_fields: customFields || {},
-    created_by: createdBy || null, // Make it optional
+    created_by: createdBy || null,
+    module_type: moduleType,
+    assigned_to: assignedTo,
   });
 
   return module.toJSON();
@@ -28,8 +44,17 @@ async function create({ projectId, name, description, customFields, createdBy })
 async function createBulk(projectId, modules, createdBy) {
   if (!projectId) throw new Error("projectId is required");
 
-  const project = await Project.findOne({ where: { id: projectId } });
-  if (!project) throw new Error("Project not found");
+  const project = await Project.findOne({
+    where: {
+      id: projectId,
+      [Sequelize.Op.or]: [
+        { created_by: createdBy },
+        { assigned_to: createdBy }
+      ]
+    }
+  });
+
+  if (!project) throw new Error("Project not found or unauthorized");
 
   const results = [];
 
@@ -51,42 +76,72 @@ async function createBulk(projectId, modules, createdBy) {
   return results;
 }
 
-async function getAll(projectId, userId) {
-  const whereClause = {};
+/**
+ * Get all modules
+ */
+async function getAll(userId, queryParams = {}) {
+  if (!userId) throw new Error('userId is required');
 
+  const { type, projectId } = queryParams;
+
+  let moduleWhereClause = {};
+  let projectWhereClause = {};
+
+  // Filter module + project based on requested type
+  if (type === 'personal') {
+    moduleWhereClause = { module_type: 'PERSONAL' };
+    projectWhereClause = {
+      created_by: userId,
+      project_type: 'PERSONAL'
+    };
+  } else if (type === 'assigned') {
+    moduleWhereClause = {
+      module_type: 'ASSIGNED',
+      assigned_to: userId
+    };
+    projectWhereClause = {
+      assigned_to: userId,
+      project_type: 'ASSIGNED',
+      is_assigned: true
+    };
+  } else {
+    moduleWhereClause = { module_type: 'PERSONAL' };
+    projectWhereClause = {
+      created_by: userId,
+      project_type: 'PERSONAL'
+    };
+  }
+
+  // Handle projectId filter
   if (projectId) {
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId);
-    let projectIdToUse = projectId;
 
-    if (!isUUID) {
-      // It's a project_code, need to resolve it
-      const projectWhere = { project_code: projectId };
-      // Only add created_by filter if userId is provided
-      if (userId) {
-        projectWhere.created_by = userId;
-      }
-
+    if (isUUID) {
+      projectWhereClause.id = projectId;
+    } else {
+      // project_code → resolve to project.id
       const project = await Project.findOne({
-        where: projectWhere
+        where: {
+          project_code: projectId,
+          created_by: userId
+        }
       });
 
-      if (!project) {
-        throw new Error(`Project not found: ${projectId}`);
-      }
+      if (!project) throw new Error(`Project not found: ${projectId}`);
 
-      projectIdToUse = project.id;
+      projectWhereClause.id = project.id;
     }
-
-    whereClause.project_id = projectIdToUse;
   }
 
   const modules = await Module.findAll({
-    where: whereClause,
+    where: moduleWhereClause,
     include: [
       {
         model: Project,
         as: "project",
-        attributes: ["id", "name", "project_code"],
+        attributes: ["id", "name", "project_code", "project_type"],
+        where: projectWhereClause,
+        required: true
       },
       {
         model: Testcase,
@@ -103,11 +158,9 @@ async function getAll(projectId, userId) {
 
     json.project_name = json.project?.name || null;
     json.project_code = json.project?.project_code || null;
+    json.project_type = json.project?.project_type || null;
 
-    json.testcase_ids = Array.isArray(json.testcases)
-      ? json.testcases.map((t) => t.id)
-      : [];
-
+    json.testcase_ids = json.testcases?.map(t => t.id) || [];
     json.testcase_count = json.testcase_ids.length;
 
     delete json.project;
@@ -121,16 +174,20 @@ async function getAll(projectId, userId) {
  * Get module by ID
  */
 async function getById(id, userId) {
-  const whereClause = { id, ...(userId && { created_by: userId }) };
-
   const module = await Module.findOne({
-    where: whereClause,
+    where: { id },
     include: [
       {
         model: Project,
         as: 'project',
-        attributes: ['id', 'name', 'project_code'],
-        ...(userId && { where: { created_by: userId } }),
+        attributes: ['id', 'name', 'project_code', 'project_type'],
+        where: {
+          [Sequelize.Op.or]: [
+            { created_by: userId },
+            { assigned_to: userId }
+          ]
+        },
+        required: true
       },
       {
         model: Testcase,
@@ -145,6 +202,7 @@ async function getById(id, userId) {
   const json = module.toJSON();
   json.project_name = json.project?.name || null;
   json.project_code = json.project?.project_code || null;
+  json.project_type = json.project?.project_type || null;
 
   delete json.project;
 
@@ -152,12 +210,25 @@ async function getById(id, userId) {
 }
 
 /**
- * Update module
+ * Update module (only PERSONAL modules)
  */
 async function update(id, data, userId) {
-  const whereClause = { id, ...(userId && { created_by: userId }) };
+  const module = await Module.findOne({
+    where: {
+      id,
+      module_type: 'PERSONAL'
+    },
+    include: [{
+      model: Project,
+      as: 'project',
+      where: {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      },
+      required: true
+    }]
+  });
 
-  const module = await Module.findOne({ where: whereClause });
   if (!module) return null;
 
   const mapping = {
@@ -182,13 +253,29 @@ async function update(id, data, userId) {
 }
 
 /**
- * Delete module
+ * Delete module (only PERSONAL modules)
  */
 async function remove(id, userId) {
-  const whereClause = { id, ...(userId && { created_by: userId }) };
+  const module = await Module.findOne({
+    where: {
+      id,
+      module_type: 'PERSONAL'
+    },
+    include: [{
+      model: Project,
+      as: 'project',
+      where: {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      },
+      required: true
+    }]
+  });
 
-  const deletedCount = await Module.destroy({ where: whereClause });
-  return deletedCount > 0;
+  if (!module) return false;
+
+  await module.destroy();
+  return true;
 }
 
 module.exports = {

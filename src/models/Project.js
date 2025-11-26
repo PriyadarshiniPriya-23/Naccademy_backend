@@ -36,10 +36,6 @@ const Project = sequelize.define(
       allowNull: false,
       defaultValue: 'TODO',
     },
-    created_by: {
-      type: DataTypes.INTEGER,
-      allowNull: true,
-    },
     description: {
       type: DataTypes.TEXT,
       allowNull: true,
@@ -54,6 +50,24 @@ const Project = sequelize.define(
       allowNull: false,
       defaultValue: DataTypes.NOW,
     },
+    project_type: {
+  type: DataTypes.ENUM('PERSONAL', 'ASSIGNED'),
+  allowNull: false,
+  defaultValue: 'PERSONAL'
+},
+is_assigned: {
+  type: DataTypes.BOOLEAN,
+  defaultValue: false
+},
+assigned_to: {
+  type: DataTypes.UUID,
+  allowNull: true
+},
+created_by: {
+  type: DataTypes.UUID,
+  allowNull: true
+}
+
   },
   {
     tableName: 'projects',
