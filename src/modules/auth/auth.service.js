@@ -108,15 +108,35 @@ async function login({ email, password }) {
  * Get current user profile
  */
 async function getProfile(userId) {
+  const { User, Role } = require('../../models');
+  
   const user = await User.findByPk(userId, {
     attributes: ['id', 'name', 'email', 'role', 'created_at'],
+    include: [
+      {
+        model: Role,
+        as: 'roles',
+        attributes: ['id', 'name', 'description', 'level'],
+        through: { attributes: [] },
+      },
+    ],
   });
 
   if (!user) {
     throw new Error('User not found');
   }
 
-  return user;
+  const userData = user.toJSON();
+  
+  // Return both legacy role field and new roles array
+  return {
+    id: userData.id,
+    name: userData.name,
+    email: userData.email,
+    role: userData.role, // Legacy field
+    roles: userData.roles || [], // New RBAC roles
+    created_at: userData.created_at,
+  };
 }
 
 module.exports = {

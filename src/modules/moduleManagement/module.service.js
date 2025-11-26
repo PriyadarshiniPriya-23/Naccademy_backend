@@ -18,10 +18,10 @@ async function create({ projectId, name, description, customFields, createdBy })
       ]
     }
   });
-  
+
   if (!project) throw new Error('Project not found or unauthorized');
 
-  // ✅ Determine module type based on project type
+  // Determine module type
   const moduleType = project.project_type === 'ASSIGNED' ? 'ASSIGNED' : 'PERSONAL';
   const assignedTo = project.project_type === 'ASSIGNED' ? createdBy : null;
 
@@ -53,7 +53,7 @@ async function createBulk(projectId, modules, createdBy) {
       ]
     }
   });
-  
+
   if (!project) throw new Error("Project not found or unauthorized");
 
   const results = [];
@@ -77,32 +77,24 @@ async function createBulk(projectId, modules, createdBy) {
 }
 
 /**
- * Get all modules - supports both personal workspace and assigned projects
- * @param {string} userId - Current user ID
- * @param {object} queryParams - { type: 'personal' | 'assigned', projectId?: string }
+ * Get all modules
  */
 async function getAll(userId, queryParams = {}) {
-  if (!userId) {
-    throw new Error('userId is required');
-  }
+  if (!userId) throw new Error('userId is required');
 
   const { type, projectId } = queryParams;
 
   let moduleWhereClause = {};
   let projectWhereClause = {};
 
-  // ✅ FIX: Filter BOTH modules AND projects by type
+  // Filter module + project based on requested type
   if (type === 'personal') {
-    // Personal workspace: only PERSONAL modules from PERSONAL projects
-    moduleWhereClause = {
-      module_type: 'PERSONAL'
-    };
+    moduleWhereClause = { module_type: 'PERSONAL' };
     projectWhereClause = {
       created_by: userId,
       project_type: 'PERSONAL'
     };
   } else if (type === 'assigned') {
-    // NammaQA portal: only ASSIGNED modules from ASSIGNED projects
     moduleWhereClause = {
       module_type: 'ASSIGNED',
       assigned_to: userId
@@ -113,29 +105,36 @@ async function getAll(userId, queryParams = {}) {
       is_assigned: true
     };
   } else {
-    // Default: personal modules
-    moduleWhereClause = {
-      module_type: 'PERSONAL'
-    };
+    moduleWhereClause = { module_type: 'PERSONAL' };
     projectWhereClause = {
       created_by: userId,
       project_type: 'PERSONAL'
     };
   }
 
-  // Filter by specific project if provided
+  // Handle projectId filter
   if (projectId) {
     const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId);
-    
+
     if (isUUID) {
       projectWhereClause.id = projectId;
     } else {
-      projectWhereClause.project_code = projectId;
+      // project_code → resolve to project.id
+      const project = await Project.findOne({
+        where: {
+          project_code: projectId,
+          created_by: userId
+        }
+      });
+
+      if (!project) throw new Error(`Project not found: ${projectId}`);
+
+      projectWhereClause.id = project.id;
     }
   }
 
   const modules = await Module.findAll({
-    where: moduleWhereClause, // ✅ FIX: Now filtering modules by type
+    where: moduleWhereClause,
     include: [
       {
         model: Project,
@@ -161,10 +160,7 @@ async function getAll(userId, queryParams = {}) {
     json.project_code = json.project?.project_code || null;
     json.project_type = json.project?.project_type || null;
 
-    json.testcase_ids = Array.isArray(json.testcases)
-      ? json.testcases.map((t) => t.id)
-      : [];
-
+    json.testcase_ids = json.testcases?.map(t => t.id) || [];
     json.testcase_count = json.testcase_ids.length;
 
     delete json.project;
@@ -214,13 +210,13 @@ async function getById(id, userId) {
 }
 
 /**
- * Update module - Only for PERSONAL modules
+ * Update module (only PERSONAL modules)
  */
 async function update(id, data, userId) {
   const module = await Module.findOne({
-    where: { 
+    where: {
       id,
-      module_type: 'PERSONAL' // ✅ Can only update PERSONAL modules
+      module_type: 'PERSONAL'
     },
     include: [{
       model: Project,
@@ -232,7 +228,7 @@ async function update(id, data, userId) {
       required: true
     }]
   });
-  
+
   if (!module) return null;
 
   const mapping = {
@@ -257,13 +253,13 @@ async function update(id, data, userId) {
 }
 
 /**
- * Delete module - Only for PERSONAL modules
+ * Delete module (only PERSONAL modules)
  */
 async function remove(id, userId) {
   const module = await Module.findOne({
-    where: { 
+    where: {
       id,
-      module_type: 'PERSONAL' // ✅ Can only delete PERSONAL modules
+      module_type: 'PERSONAL'
     },
     include: [{
       model: Project,
