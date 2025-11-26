@@ -100,6 +100,17 @@ exports.getAllRoles = async (req, res) => {
   }
 };
 
+exports.getRoleWithModules = async (req, res) => {
+  try {
+    const { roleId } = req.params;
+    const role = await superadminService.getRoleWithModules(parseInt(roleId));
+    res.json({ success: true, data: role });
+  } catch (error) {
+    console.error('Error fetching role:', error);
+    res.status(404).json({ success: false, message: error.message });
+  }
+};
+
 exports.createRole = async (req, res) => {
   try {
     const role = await superadminService.createRole(req.body, req.user.id);
@@ -208,6 +219,72 @@ exports.removePermissionFromRole = async (req, res) => {
     res.json({ success: true, data: result });
   } catch (error) {
     console.error('Error removing permission:', error);
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+// Module Access Management
+exports.assignModulesToRole = async (req, res) => {
+  try {
+    const { roleId } = req.params;
+    const { moduleIds } = req.body;
+
+    if (!Array.isArray(moduleIds)) {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'moduleIds must be an array' 
+      });
+    }
+
+    const result = await superadminService.assignModulesToRole(
+      parseInt(roleId),
+      moduleIds,
+      req.user.id
+    );
+
+    res.json({ 
+      success: true, 
+      data: result,
+      message: `${moduleIds.length} modules assigned to role`
+    });
+  } catch (error) {
+    console.error('Error assigning modules:', error);
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+exports.getRoleModules = async (req, res) => {
+  try {
+    const { roleId } = req.params;
+    const modules = await superadminService.getRoleModules(parseInt(roleId));
+    
+    res.json({ 
+      success: true, 
+      data: { 
+        roleId: parseInt(roleId),
+        modules
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching role modules:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.removeModuleFromRole = async (req, res) => {
+  try {
+    const { roleId, moduleId } = req.params;
+    await superadminService.removeModuleFromRole(
+      parseInt(roleId), 
+      parseInt(moduleId), 
+      req.user.id
+    );
+    res.json({ 
+      success: true, 
+      message: 'Module removed from role'
+    });
+  } catch (error) {
+    console.error('Error removing module:', error);
     res.status(400).json({ success: false, message: error.message });
   }
 };

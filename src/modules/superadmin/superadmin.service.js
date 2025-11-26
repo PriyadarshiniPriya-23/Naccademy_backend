@@ -283,9 +283,11 @@ async function removeRole(userId, roleId, adminId) {
 }
 
 /**
- * Get all roles with permissions
+ * Get all roles with permissions and assigned modules
  */
 async function getAllRoles() {
+  console.log('📋 getAllRoles called');
+  
   const roles = await Role.findAll({
     include: [
       {
@@ -297,7 +299,81 @@ async function getAllRoles() {
     order: [['level', 'DESC']],
   });
 
-  return roles;
+  // Get role-module mappings
+  const [roleModuleMappings] = await sequelize.query(`
+    SELECT role_id, module_id
+    FROM role_module_access
+  `);
+
+  console.log('🔗 All role-module mappings:', roleModuleMappings);
+
+  const { Module, Project } = require('../../models');
+  const allModules = await Module.findAll({
+    attributes: ['id', 'name', 'project_id'],
+    include: [
+      {
+        model: Project,
+        as: 'project',
+        attributes: ['id', 'name', 'project_code'],
+      },
+    ],
+  });
+
+  const rolesWithModules = roles.map((role) => {
+    const roleData = role.toJSON();
+    
+    // Get modules assigned to this role
+    const assignedModuleIds = roleModuleMappings
+      .filter((rm) => rm.role_id === role.id)
+      .map((rm) => rm.module_id);
+
+    console.log(`📌 Role ${role.name} (ID: ${role.id}) - Assigned module IDs:`, assignedModuleIds);
+
+    // Check if role has module permissions
+    const hasModuleAccess = roleData.permissions.some(
+      (p) => p.resource === 'modules' && ['read', 'create', 'update'].includes(p.action)
+    );
+
+    // If specific modules are assigned, use only those
+    // Otherwise, if role has module permissions and NO specific assignments, show all modules
+    if (assignedModuleIds.length > 0) {
+      // Use only assigned modules
+      roleData.modules = allModules
+        .filter((m) => assignedModuleIds.includes(m.id))
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          project_id: m.project_id,
+          project_name: m.project?.name,
+          project_code: m.project?.project_code,
+        }));
+      console.log(`  ✅ Using ${roleData.modules.length} assigned modules`);
+    } else if (hasModuleAccess) {
+      // Has permission but no specific assignments - show all modules
+      roleData.modules = allModules.map((m) => ({
+        id: m.id,
+        name: m.name,
+        project_id: m.project_id,
+        project_name: m.project?.name,
+        project_code: m.project?.project_code,
+      }));
+      console.log(`  ✅ No specific assignments, showing all ${roleData.modules.length} modules (has module permissions)`);
+    } else {
+      // No permissions and no assignments
+      roleData.modules = [];
+      console.log(`  ⚠️ No modules (no permissions and no assignments)`);
+    }
+
+    const resourcesAllowed = new Set();
+    roleData.permissions.forEach((perm) => {
+      resourcesAllowed.add(perm.resource);
+    });
+    roleData.allowedResources = Array.from(resourcesAllowed);
+    
+    return roleData;
+  });
+
+  return rolesWithModules;
 }
 
 /**
@@ -662,6 +738,157 @@ async function getAllDefects({ limit = 50, offset = 0, projectId, status, severi
   }
 }
 
+/**
+ * Get role with modules
+ */
+async function getRoleWithModules(roleId) {
+  const role = await Role.findByPk(roleId, {
+    include: [
+      {
+        model: Permission,
+        as: 'permissions',
+        through: { attributes: [] },
+      },
+    ],
+  });
+
+  if (!role) {
+    throw new Error('Role not found');
+  }
+
+  const { Module } = require('../../models');
+  const allModules = await Module.findAll({
+    attributes: ['id', 'name', 'project_id'],
+    include: [
+      {
+        model: require('../../models').Project,
+        as: 'project',
+        attributes: ['id', 'name', 'project_code'],
+      },
+    ],
+  });
+
+  const roleData = role.toJSON();
+
+  // Check if role has module permissions
+  const hasModuleAccess = roleData.permissions.some(
+    (p) => p.resource === 'modules' && ['read', 'create', 'update'].includes(p.action)
+  );
+
+  roleData.modules = hasModuleAccess ? allModules.map((m) => ({
+    id: m.id,
+    name: m.name,
+    project_id: m.project_id,
+    project_name: m.project?.name,
+    project_code: m.project?.project_code,
+  })) : [];
+
+  return roleData;
+}
+
+/**
+ * Assign modules to role
+ */
+async function assignModulesToRole(roleId, moduleIds, adminId) {
+  console.log('🔧 assignModulesToRole called with:');
+  console.log('  roleId:', roleId);
+  console.log('  moduleIds:', moduleIds);
+  console.log('  moduleIds type:', typeof moduleIds);
+  console.log('  moduleIds length:', moduleIds?.length);
+  console.log('  adminId:', adminId);
+
+  const role = await Role.findByPk(roleId);
+  if (!role) {
+    throw new Error('Role not found');
+  }
+
+  console.log('✅ Role found:', role.name);
+
+  // Delete existing mappings
+  const deleteResult = await sequelize.query(
+    'DELETE FROM role_module_access WHERE role_id = :roleId',
+    { replacements: { roleId } }
+  );
+  console.log('🗑️ Deleted old mappings:', deleteResult);
+
+  // Insert new mappings
+  if (moduleIds && moduleIds.length > 0) {
+    console.log('➕ Inserting new mappings for modules:', moduleIds);
+    const values = moduleIds.map((moduleId) => `(${roleId}, ${moduleId})`).join(',');
+    const insertQuery = `INSERT INTO role_module_access (role_id, module_id) VALUES ${values}`;
+    console.log('📝 Insert query:', insertQuery);
+    
+    await sequelize.query(insertQuery);
+    console.log('✅ Inserted new mappings');
+  } else {
+    console.log('⚠️ No modules to insert');
+  }
+
+  // Verify what's in the database
+  const [verifyResult] = await sequelize.query(
+    'SELECT * FROM role_module_access WHERE role_id = :roleId',
+    { replacements: { roleId } }
+  );
+  console.log('🔍 Current mappings in DB:', verifyResult);
+
+  // Audit log
+  const { AuditLog } = require('../../models');
+  await AuditLog.create({
+    user_id: adminId,
+    action: 'modules_assigned_to_role',
+    resource_type: 'role',
+    resource_id: roleId,
+    new_value: { roleId, moduleIds },
+  });
+
+  return { role, moduleIds };
+}
+
+/**
+ * Get modules assigned to a role
+ */
+async function getRoleModules(roleId) {
+  const [modules] = await sequelize.query(`
+    SELECT m.id, m.name, m.project_id, p.name as project_name, p.project_code
+    FROM role_module_access rma
+    JOIN modules m ON rma.module_id = m.id
+    JOIN projects p ON m.project_id = p.id
+    WHERE rma.role_id = :roleId
+    ORDER BY p.name, m.name
+  `, {
+    replacements: { roleId },
+  });
+
+  return modules;
+}
+
+/**
+ * Remove a single module from role
+ */
+async function removeModuleFromRole(roleId, moduleId, adminId) {
+  const role = await Role.findByPk(roleId);
+  if (!role) {
+    throw new Error('Role not found');
+  }
+
+  await sequelize.query(
+    'DELETE FROM role_module_access WHERE role_id = :roleId AND module_id = :moduleId',
+    { replacements: { roleId, moduleId } }
+  );
+
+  // Audit log
+  const { AuditLog } = require('../../models');
+  await AuditLog.create({
+    user_id: adminId,
+    action: 'module_removed_from_role',
+    resource_type: 'role',
+    resource_id: roleId,
+    old_value: { roleId, moduleId },
+  });
+
+  return true;
+}
+
 module.exports = {
   getDashboardStats,
   getAllUsers,
@@ -681,4 +908,8 @@ module.exports = {
   getAllModules,
   getAllTestcases,
   getAllDefects,
+  getRoleWithModules,
+  assignModulesToRole,
+  getRoleModules,
+  removeModuleFromRole,
 };

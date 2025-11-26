@@ -10,6 +10,7 @@ router.use(hasAnyRole('SUPERADMIN', 'ADMIN'));
 
 // Dashboard
 router.get('/dashboard', superadminController.getDashboard);
+router.get('/stats', superadminController.getDashboard); // Alias for dashboard
 
 // Users Management
 router.get('/users', superadminController.getAllUsers);
@@ -28,6 +29,7 @@ router.get('/defects', superadminController.getAllDefects);
 
 // Roles Management
 router.get('/roles', superadminController.getAllRoles);
+router.get('/roles/:roleId', superadminController.getRoleWithModules); // Get single role with modules
 router.post('/roles', isSuperAdmin, superadminController.createRole);
 router.put('/roles/:id', isSuperAdmin, superadminController.updateRole);
 router.delete('/roles/:id', isSuperAdmin, superadminController.deleteRole);
@@ -40,6 +42,11 @@ router.post('/roles/remove-permission', isSuperAdmin, superadminController.remov
 // Alternative routes with path parameters (for frontend convenience)
 router.post('/roles/:roleId/permissions', isSuperAdmin, superadminController.assignPermissionsToRole);
 router.delete('/roles/:roleId/permissions/:permissionId', isSuperAdmin, superadminController.removePermissionFromRole);
+
+// Module access management (if you want to control which roles can access which modules)
+router.put('/roles/:roleId/modules', isSuperAdmin, superadminController.assignModulesToRole); // Changed POST to PUT
+router.get('/roles/:roleId/modules', superadminController.getRoleModules);
+router.delete('/roles/:roleId/modules/:moduleId', isSuperAdmin, superadminController.removeModuleFromRole);
 
 // Audit Logs
 router.get('/audit-logs', superadminController.getAuditLogs);
