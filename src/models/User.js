@@ -23,10 +23,11 @@ const User = sequelize.define(
       allowNull: false,
     },
     role: {
-      type: DataTypes.STRING,
+      type: DataTypes.ENUM('ADMIN', 'ENROLLED', 'NON_ENROLLED'),
       allowNull: false,
-      defaultValue: 'TESTER',
+      defaultValue: 'NON_ENROLLED',
     },
+
     created_at: {
       type: DataTypes.DATE,
       allowNull: false,
@@ -40,7 +41,9 @@ const User = sequelize.define(
   },
   {
     tableName: 'users',
-    timestamps: false,
+    timestamps: true,
+    createdAt: 'created_at',
+    updatedAt: 'updated_at',
   }
 );
 
