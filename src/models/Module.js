@@ -10,14 +10,8 @@ const Module = sequelize.define(
       defaultValue: DataTypes.UUIDV4, // FIXED
     },
     project_id: {
-      type: DataTypes.UUID,
+      type: DataTypes.INTEGER,
       allowNull: false,
-      references: {
-        model: 'projects',
-        key: 'id'
-      },
-      onUpdate: 'CASCADE',
-      onDelete: 'CASCADE'
     },
     name: {
       type: DataTypes.STRING,

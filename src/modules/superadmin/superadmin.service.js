@@ -283,9 +283,11 @@ async function removeRole(userId, roleId, adminId) {
 }
 
 /**
- * Get all roles with permissions
+ * Get all roles with permissions and assigned modules
  */
 async function getAllRoles() {
+  console.log('📋 getAllRoles called');
+  
   const roles = await Role.findAll({
     include: [
       {
@@ -297,7 +299,81 @@ async function getAllRoles() {
     order: [['level', 'DESC']],
   });
 
-  return roles;
+  // Get role-module mappings
+  const [roleModuleMappings] = await sequelize.query(`
+    SELECT role_id, module_id
+    FROM role_module_access
+  `);
+
+  console.log('🔗 All role-module mappings:', roleModuleMappings);
+
+  const { Module, Project } = require('../../models');
+  const allModules = await Module.findAll({
+    attributes: ['id', 'name', 'project_id'],
+    include: [
+      {
+        model: Project,
+        as: 'project',
+        attributes: ['id', 'name', 'project_code'],
+      },
+    ],
+  });
+
+  const rolesWithModules = roles.map((role) => {
+    const roleData = role.toJSON();
+    
+    // Get modules assigned to this role
+    const assignedModuleIds = roleModuleMappings
+      .filter((rm) => rm.role_id === role.id)
+      .map((rm) => rm.module_id);
+
+    console.log(`📌 Role ${role.name} (ID: ${role.id}) - Assigned module IDs:`, assignedModuleIds);
+
+    // Check if role has module permissions
+    const hasModuleAccess = roleData.permissions.some(
+      (p) => p.resource === 'modules' && ['read', 'create', 'update'].includes(p.action)
+    );
+
+    // If specific modules are assigned, use only those
+    // Otherwise, if role has module permissions and NO specific assignments, show all modules
+    if (assignedModuleIds.length > 0) {
+      // Use only assigned modules
+      roleData.modules = allModules
+        .filter((m) => assignedModuleIds.includes(m.id))
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          project_id: m.project_id,
+          project_name: m.project?.name,
+          project_code: m.project?.project_code,
+        }));
+      console.log(`  ✅ Using ${roleData.modules.length} assigned modules`);
+    } else if (hasModuleAccess) {
+      // Has permission but no specific assignments - show all modules
+      roleData.modules = allModules.map((m) => ({
+        id: m.id,
+        name: m.name,
+        project_id: m.project_id,
+        project_name: m.project?.name,
+        project_code: m.project?.project_code,
+      }));
+      console.log(`  ✅ No specific assignments, showing all ${roleData.modules.length} modules (has module permissions)`);
+    } else {
+      // No permissions and no assignments
+      roleData.modules = [];
+      console.log(`  ⚠️ No modules (no permissions and no assignments)`);
+    }
+
+    const resourcesAllowed = new Set();
+    roleData.permissions.forEach((perm) => {
+      resourcesAllowed.add(perm.resource);
+    });
+    roleData.allowedResources = Array.from(resourcesAllowed);
+    
+    return roleData;
+  });
+
+  return rolesWithModules;
 }
 
 /**
@@ -479,7 +555,7 @@ async function removePermission(roleId, permissionId, adminId) {
 }
 
 /**
- * Get audit logs
+ * Get audit logs with better formatting
  */
 async function getAuditLogs({ userId, resourceType, action, limit = 100, offset = 0 }) {
   const where = {};
@@ -490,18 +566,148 @@ async function getAuditLogs({ userId, resourceType, action, limit = 100, offset 
 
   const { count, rows: logs } = await AuditLog.findAndCountAll({
     where,
-    include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email'] }],
+    include: [{ 
+      model: User, 
+      as: 'user', 
+      attributes: ['id', 'name', 'email'] 
+    }],
     order: [['created_at', 'DESC']],
     limit,
     offset,
   });
 
+  // Format logs for better readability
+  const formattedLogs = logs.map(log => {
+    const logData = log.toJSON();
+    
+    return {
+      id: logData.id,
+      action: formatAction(logData.action),
+      actionType: logData.action,
+      performedBy: {
+        id: logData.user?.id,
+        name: logData.user?.name || 'System',
+        email: logData.user?.email || 'system@app.com',
+      },
+      target: formatTarget(logData),
+      resourceType: logData.resource_type || 'system',
+      resourceId: logData.resource_id,
+      changes: formatChanges(logData.old_value, logData.new_value),
+      ipAddress: logData.ip_address,
+      userAgent: logData.user_agent,
+      timestamp: logData.created_at,
+      formattedTime: formatTimestamp(logData.created_at),
+    };
+  });
+
   return {
-    logs,
+    logs: formattedLogs,
     total: count,
     limit,
     offset,
   };
+}
+
+/**
+ * Format action name to be more readable
+ */
+function formatAction(action) {
+  const actionMap = {
+    'user_created': 'User Created',
+    'user_updated': 'User Updated',
+    'user_deleted': 'User Deleted',
+    'role_assigned': 'Role Assigned',
+    'role_removed': 'Role Removed',
+    'role_created': 'Role Created',
+    'role_updated': 'Role Updated',
+    'role_deleted': 'Role Deleted',
+    'permission_assigned': 'Permission Assigned',
+    'permission_removed': 'Permission Removed',
+    'modules_assigned_to_role': 'Modules Assigned to Role',
+    'module_removed_from_role': 'Module Removed from Role',
+    'course_updated': 'Course Updated',
+    'course_deleted': 'Course Deleted',
+    'project_created': 'Project Created',
+    'project_updated': 'Project Updated',
+    'project_deleted': 'Project Deleted',
+  };
+  
+  return actionMap[action] || action.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+}
+
+/**
+ * Format target information
+ */
+function formatTarget(log) {
+  const { resource_type, resource_id, new_value, old_value } = log;
+  
+  if (!resource_type || !resource_id) {
+    return 'System';
+  }
+
+  // Try to extract meaningful target name from new_value or old_value
+  let targetName = `${resource_type} #${resource_id}`;
+  
+  if (new_value) {
+    if (new_value.name) targetName = new_value.name;
+    else if (new_value.title) targetName = new_value.title;
+    else if (new_value.email) targetName = new_value.email;
+    else if (new_value.roleName) targetName = new_value.roleName;
+  } else if (old_value) {
+    if (old_value.name) targetName = old_value.name;
+    else if (old_value.title) targetName = old_value.title;
+    else if (old_value.email) targetName = old_value.email;
+  }
+  
+  return targetName;
+}
+
+/**
+ * Format changes for display
+ */
+function formatChanges(oldValue, newValue) {
+  if (!oldValue && !newValue) return null;
+  
+  const changes = [];
+  
+  if (newValue && typeof newValue === 'object') {
+    Object.keys(newValue).forEach(key => {
+      const oldVal = oldValue?.[key];
+      const newVal = newValue[key];
+      
+      if (oldVal !== newVal && key !== 'updated_at' && key !== 'password_hash') {
+        changes.push({
+          field: key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+          from: oldVal || '(empty)',
+          to: newVal || '(empty)',
+        });
+      }
+    });
+  }
+  
+  return changes.length > 0 ? changes : null;
+}
+
+/**
+ * Format timestamp to readable format
+ */
+function formatTimestamp(timestamp) {
+  if (!timestamp) return 'Unknown';
+  
+  const date = new Date(timestamp);
+  if (isNaN(date.getTime())) return 'Invalid Date';
+  
+  const options = {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  };
+  
+  return date.toLocaleString('en-US', options);
 }
 
 /**
@@ -662,6 +868,323 @@ async function getAllDefects({ limit = 50, offset = 0, projectId, status, severi
   }
 }
 
+/**
+ * Get role with modules
+ */
+async function getRoleWithModules(roleId) {
+  const role = await Role.findByPk(roleId, {
+    include: [
+      {
+        model: Permission,
+        as: 'permissions',
+        through: { attributes: [] },
+      },
+    ],
+  });
+
+  if (!role) {
+    throw new Error('Role not found');
+  }
+
+  const { Module } = require('../../models');
+  const allModules = await Module.findAll({
+    attributes: ['id', 'name', 'project_id'],
+    include: [
+      {
+        model: require('../../models').Project,
+        as: 'project',
+        attributes: ['id', 'name', 'project_code'],
+      },
+    ],
+  });
+
+  const roleData = role.toJSON();
+
+  // Check if role has module permissions
+  const hasModuleAccess = roleData.permissions.some(
+    (p) => p.resource === 'modules' && ['read', 'create', 'update'].includes(p.action)
+  );
+
+  roleData.modules = hasModuleAccess ? allModules.map((m) => ({
+    id: m.id,
+    name: m.name,
+    project_id: m.project_id,
+    project_name: m.project?.name,
+    project_code: m.project?.project_code,
+  })) : [];
+
+  return roleData;
+}
+
+/**
+ * Assign modules to role
+ */
+async function assignModulesToRole(roleId, moduleIds, adminId) {
+  console.log('🔧 assignModulesToRole called with:');
+  console.log('  roleId:', roleId);
+  console.log('  moduleIds:', moduleIds);
+  console.log('  moduleIds type:', typeof moduleIds);
+  console.log('  moduleIds length:', moduleIds?.length);
+  console.log('  adminId:', adminId);
+
+  const role = await Role.findByPk(roleId);
+  if (!role) {
+    throw new Error('Role not found');
+  }
+
+  console.log('✅ Role found:', role.name);
+
+  // Delete existing mappings
+  const deleteResult = await sequelize.query(
+    'DELETE FROM role_module_access WHERE role_id = :roleId',
+    { replacements: { roleId } }
+  );
+  console.log('🗑️ Deleted old mappings:', deleteResult);
+
+  // Insert new mappings
+  if (moduleIds && moduleIds.length > 0) {
+    console.log('➕ Inserting new mappings for modules:', moduleIds);
+    const values = moduleIds.map((moduleId) => `(${roleId}, ${moduleId})`).join(',');
+    const insertQuery = `INSERT INTO role_module_access (role_id, module_id) VALUES ${values}`;
+    console.log('📝 Insert query:', insertQuery);
+    
+    await sequelize.query(insertQuery);
+    console.log('✅ Inserted new mappings');
+  } else {
+    console.log('⚠️ No modules to insert');
+  }
+
+  // Verify what's in the database
+  const [verifyResult] = await sequelize.query(
+    'SELECT * FROM role_module_access WHERE role_id = :roleId',
+    { replacements: { roleId } }
+  );
+  console.log('🔍 Current mappings in DB:', verifyResult);
+
+  // Audit log
+  const { AuditLog } = require('../../models');
+  await AuditLog.create({
+    user_id: adminId,
+    action: 'modules_assigned_to_role',
+    resource_type: 'role',
+    resource_id: roleId,
+    new_value: { roleId, moduleIds },
+  });
+
+  return { role, moduleIds };
+}
+
+/**
+ * Get modules assigned to a role
+ */
+async function getRoleModules(roleId) {
+  const [modules] = await sequelize.query(`
+    SELECT m.id, m.name, m.project_id, p.name as project_name, p.project_code
+    FROM role_module_access rma
+    JOIN modules m ON rma.module_id = m.id
+    JOIN projects p ON m.project_id = p.id
+    WHERE rma.role_id = :roleId
+    ORDER BY p.name, m.name
+  `, {
+    replacements: { roleId },
+  });
+
+  return modules;
+}
+
+/**
+ * Remove a single module from role
+ */
+async function removeModuleFromRole(roleId, moduleId, adminId) {
+  const role = await Role.findByPk(roleId);
+  if (!role) {
+    throw new Error('Role not found');
+  }
+
+  await sequelize.query(
+    'DELETE FROM role_module_access WHERE role_id = :roleId AND module_id = :moduleId',
+    { replacements: { roleId, moduleId } }
+  );
+
+  // Audit log
+  const { AuditLog } = require('../../models');
+  await AuditLog.create({
+    user_id: adminId,
+    action: 'module_removed_from_role',
+    resource_type: 'role',
+    resource_id: roleId,
+    old_value: { roleId, moduleId },
+  });
+
+  return true;
+}
+
+/**
+ * Get all courses (superadmin)
+ */
+async function getAllCoursesAdmin({ limit = 50, offset = 0, search, status }) {
+  console.log('📚 getAllCoursesAdmin called with:', { limit, offset, search, status });
+  
+  try {
+    const { Course, User } = require('../../models');
+    const where = {};
+
+    if (status) where.status = status;
+    if (search) {
+      where[sequelize.Sequelize.Op.or] = [
+        { title: { [sequelize.Sequelize.Op.iLike]: `%${search}%` } },
+        { description: { [sequelize.Sequelize.Op.iLike]: `%${search}%` } },
+      ];
+    }
+
+    const { count, rows: courses } = await Course.findAndCountAll({
+      where,
+      include: [
+        {
+          model: User,
+          as: 'instructor',
+          attributes: ['id', 'name', 'email'],
+          required: false,
+        },
+        {
+          model: User,
+          as: 'creator',
+          attributes: ['id', 'name', 'email'],
+          required: false,
+        },
+      ],
+      limit,
+      offset,
+      order: [['created_at', 'DESC']],
+    });
+
+    console.log('✅ Found courses:', count);
+
+    return {
+      courses,
+      total: count,
+      limit,
+      offset,
+    };
+  } catch (error) {
+    console.error('❌ Error in getAllCoursesAdmin:', error);
+    throw error;
+  }
+}
+
+/**
+ * Create course (superadmin)
+ */
+async function createCourse(data, createdBy) {
+  const { Course } = require('../../models');
+  
+  const {
+    title,
+    description,
+    domain,
+    batchType,
+    learningMode,
+    packageType,
+    price,
+    duration,
+    instructorId,
+    thumbnailUrl,
+  } = data;
+
+  if (!title) throw new Error('Title is required');
+
+  const course = await Course.create({
+    title,
+    description: description || null,
+    domain: domain || null,
+    batch_type: batchType || null,
+    learning_mode: learningMode || null,
+    package: packageType || null,
+    price: price || null,
+    duration: duration || null,
+    instructor_id: instructorId || null,
+    thumbnail_url: thumbnailUrl || null,
+    created_by: createdBy,
+    status: 'ACTIVE',
+  });
+
+  return course.toJSON();
+}
+
+/**
+ * Update course (superadmin)
+ */
+async function updateCourse(id, data, userId) {
+  const { Course } = require('../../models');
+  
+  const course = await Course.findByPk(id);
+  if (!course) return null;
+
+  const allowedFields = {
+    title: 'title',
+    description: 'description',
+    domain: 'domain',
+    batchType: 'batch_type',
+    learningMode: 'learning_mode',
+    packageType: 'package',
+    price: 'price',
+    duration: 'duration',
+    instructorId: 'instructor_id',
+    thumbnailUrl: 'thumbnail_url',
+    status: 'status',
+    rating: 'rating',
+    totalReviews: 'total_reviews',
+  };
+
+  const updates = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (allowedFields[key] && value !== undefined) {
+      updates[allowedFields[key]] = value;
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return course.toJSON();
+  }
+
+  updates.updated_at = new Date();
+  
+  // Audit log
+  const { AuditLog } = require('../../models');
+  await AuditLog.create({
+    user_id: userId,
+    action: 'course_updated',
+    resource_type: 'course',
+    resource_id: course.id,
+    new_value: updates,
+  });
+
+  await course.update(updates);
+  return course.toJSON();
+}
+
+/**
+ * Delete course (superadmin)
+ */
+async function deleteCourse(id, userId) {
+  const { Course, AuditLog } = require('../../models');
+  
+  const course = await Course.findByPk(id);
+  if (!course) return false;
+
+  // Audit log
+  await AuditLog.create({
+    user_id: userId,
+    action: 'course_deleted',
+    resource_type: 'course',
+    resource_id: course.id,
+    old_value: { title: course.title },
+  });
+
+  await course.destroy();
+  return true;
+}
+
 module.exports = {
   getDashboardStats,
   getAllUsers,
@@ -681,4 +1204,12 @@ module.exports = {
   getAllModules,
   getAllTestcases,
   getAllDefects,
+  getRoleWithModules,
+  assignModulesToRole,
+  getRoleModules,
+  removeModuleFromRole,
+  getAllCoursesAdmin,
+  createCourse,
+  updateCourse,
+  deleteCourse,
 };

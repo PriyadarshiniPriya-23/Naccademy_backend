@@ -9,22 +9,8 @@ async function create({ projectId, name, description, customFields, createdBy })
   if (!projectId) throw new Error('projectId is required');
   if (!name) throw new Error('name is required');
 
-  // Check if user has access to project
-  const project = await Project.findOne({
-    where: {
-      id: projectId,
-      [Sequelize.Op.or]: [
-        { created_by: createdBy },
-        { assigned_to: createdBy }
-      ]
-    }
-  });
-
-  if (!project) throw new Error('Project not found or unauthorized');
-
-  // Determine module type
-  const moduleType = project.project_type === 'ASSIGNED' ? 'ASSIGNED' : 'PERSONAL';
-  const assignedTo = project.project_type === 'ASSIGNED' ? createdBy : null;
+  const project = await Project.findOne({ where: { id: projectId } });
+  if (!project) throw new Error('Project not found');
 
   const module = await Module.create({
     project_id: projectId,
@@ -32,8 +18,6 @@ async function create({ projectId, name, description, customFields, createdBy })
     description: description || null,
     custom_fields: customFields || {},
     created_by: createdBy || null,
-    module_type: moduleType,
-    assigned_to: assignedTo,
   });
 
   return module.toJSON();
@@ -164,14 +148,13 @@ async function getAll(userId, queryParams = {}) {
   }
 
   const modules = await Module.findAll({
-    where: moduleWhereClause,
+    where: whereClause,
     include: [
       {
         model: Project,
         as: "project",
-        attributes: ["id", "name", "project_code", "project_type"],
-        where: projectWhereClause,
-        required: true
+        attributes: ["id", "name", "project_code", "status"],
+        required: false,
       },
       {
         model: Testcase,
