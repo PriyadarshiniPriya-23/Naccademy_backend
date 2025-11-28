@@ -18,10 +18,41 @@ db.Role = require('./Role');
 db.Permission = require('./Permission');
 db.AuditLog = require('./AuditLog');
 
+// Course Models
+db.Course = require('./Course');
+db.CourseEnrollment = require('./CourseEnrollment');
+
 // User associations
 db.User.hasMany(db.Project, {
   foreignKey: 'created_by',
   as: 'projects',
+});
+
+db.User.hasMany(db.Module, {
+  foreignKey: 'created_by',
+  as: 'modules',
+});
+
+db.User.hasMany(db.Testcase, {
+  foreignKey: 'created_by',
+  as: 'testcases',
+});
+
+db.User.hasMany(db.Course, {
+  foreignKey: 'created_by',
+  as: 'createdCourses',
+});
+
+db.User.hasMany(db.Course, {
+  foreignKey: 'instructor_id',
+  as: 'instructedCourses',
+});
+
+db.User.belongsToMany(db.Course, {
+  through: db.CourseEnrollment,
+  foreignKey: 'user_id',
+  otherKey: 'course_id',
+  as: 'enrolledCourses',
 });
 
 // Project associations
@@ -56,6 +87,11 @@ db.Module.belongsTo(db.Project, {
   as: 'project',
 });
 
+db.Module.belongsTo(db.User, {
+  foreignKey: 'created_by',
+  as: 'creator',
+});
+
 db.Module.hasMany(db.Testcase, {
   foreignKey: 'module_id',
   as: 'testcases',
@@ -75,6 +111,11 @@ db.Testcase.belongsTo(db.Module, {
 db.Testcase.belongsTo(db.Project, {
   foreignKey: 'project_id',
   as: 'project',
+});
+
+db.Testcase.belongsTo(db.User, {
+  foreignKey: 'created_by',
+  as: 'creator',
 });
 
 db.Testcase.hasMany(db.Defect, {
@@ -190,6 +231,41 @@ db.AuditLog.belongsTo(db.User, {
 db.User.hasMany(db.AuditLog, {
   foreignKey: 'user_id',
   as: 'auditLogs',
+});
+
+// Course associations
+db.Course.belongsTo(db.User, {
+  foreignKey: 'created_by',
+  as: 'creator',
+});
+
+db.Course.belongsTo(db.User, {
+  foreignKey: 'instructor_id',
+  as: 'instructor',
+});
+
+db.Course.belongsToMany(db.User, {
+  through: db.CourseEnrollment,
+  foreignKey: 'course_id',
+  otherKey: 'user_id',
+  as: 'enrolledUsers',
+  timestamps: false,
+});
+
+db.Course.hasMany(db.CourseEnrollment, {
+  foreignKey: 'course_id',
+  as: 'enrollments',
+});
+
+// CourseEnrollment associations
+db.CourseEnrollment.belongsTo(db.User, {
+  foreignKey: 'user_id',
+  as: 'user',
+});
+
+db.CourseEnrollment.belongsTo(db.Course, {
+  foreignKey: 'course_id',
+  as: 'course',
 });
 
 db.sequelize = sequelize;

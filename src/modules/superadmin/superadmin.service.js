@@ -555,7 +555,7 @@ async function removePermission(roleId, permissionId, adminId) {
 }
 
 /**
- * Get audit logs
+ * Get audit logs with better formatting
  */
 async function getAuditLogs({ userId, resourceType, action, limit = 100, offset = 0 }) {
   const where = {};
@@ -566,18 +566,148 @@ async function getAuditLogs({ userId, resourceType, action, limit = 100, offset 
 
   const { count, rows: logs } = await AuditLog.findAndCountAll({
     where,
-    include: [{ model: User, as: 'user', attributes: ['id', 'name', 'email'] }],
+    include: [{ 
+      model: User, 
+      as: 'user', 
+      attributes: ['id', 'name', 'email'] 
+    }],
     order: [['created_at', 'DESC']],
     limit,
     offset,
   });
 
+  // Format logs for better readability
+  const formattedLogs = logs.map(log => {
+    const logData = log.toJSON();
+    
+    return {
+      id: logData.id,
+      action: formatAction(logData.action),
+      actionType: logData.action,
+      performedBy: {
+        id: logData.user?.id,
+        name: logData.user?.name || 'System',
+        email: logData.user?.email || 'system@app.com',
+      },
+      target: formatTarget(logData),
+      resourceType: logData.resource_type || 'system',
+      resourceId: logData.resource_id,
+      changes: formatChanges(logData.old_value, logData.new_value),
+      ipAddress: logData.ip_address,
+      userAgent: logData.user_agent,
+      timestamp: logData.created_at,
+      formattedTime: formatTimestamp(logData.created_at),
+    };
+  });
+
   return {
-    logs,
+    logs: formattedLogs,
     total: count,
     limit,
     offset,
   };
+}
+
+/**
+ * Format action name to be more readable
+ */
+function formatAction(action) {
+  const actionMap = {
+    'user_created': 'User Created',
+    'user_updated': 'User Updated',
+    'user_deleted': 'User Deleted',
+    'role_assigned': 'Role Assigned',
+    'role_removed': 'Role Removed',
+    'role_created': 'Role Created',
+    'role_updated': 'Role Updated',
+    'role_deleted': 'Role Deleted',
+    'permission_assigned': 'Permission Assigned',
+    'permission_removed': 'Permission Removed',
+    'modules_assigned_to_role': 'Modules Assigned to Role',
+    'module_removed_from_role': 'Module Removed from Role',
+    'course_updated': 'Course Updated',
+    'course_deleted': 'Course Deleted',
+    'project_created': 'Project Created',
+    'project_updated': 'Project Updated',
+    'project_deleted': 'Project Deleted',
+  };
+  
+  return actionMap[action] || action.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+}
+
+/**
+ * Format target information
+ */
+function formatTarget(log) {
+  const { resource_type, resource_id, new_value, old_value } = log;
+  
+  if (!resource_type || !resource_id) {
+    return 'System';
+  }
+
+  // Try to extract meaningful target name from new_value or old_value
+  let targetName = `${resource_type} #${resource_id}`;
+  
+  if (new_value) {
+    if (new_value.name) targetName = new_value.name;
+    else if (new_value.title) targetName = new_value.title;
+    else if (new_value.email) targetName = new_value.email;
+    else if (new_value.roleName) targetName = new_value.roleName;
+  } else if (old_value) {
+    if (old_value.name) targetName = old_value.name;
+    else if (old_value.title) targetName = old_value.title;
+    else if (old_value.email) targetName = old_value.email;
+  }
+  
+  return targetName;
+}
+
+/**
+ * Format changes for display
+ */
+function formatChanges(oldValue, newValue) {
+  if (!oldValue && !newValue) return null;
+  
+  const changes = [];
+  
+  if (newValue && typeof newValue === 'object') {
+    Object.keys(newValue).forEach(key => {
+      const oldVal = oldValue?.[key];
+      const newVal = newValue[key];
+      
+      if (oldVal !== newVal && key !== 'updated_at' && key !== 'password_hash') {
+        changes.push({
+          field: key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
+          from: oldVal || '(empty)',
+          to: newVal || '(empty)',
+        });
+      }
+    });
+  }
+  
+  return changes.length > 0 ? changes : null;
+}
+
+/**
+ * Format timestamp to readable format
+ */
+function formatTimestamp(timestamp) {
+  if (!timestamp) return 'Unknown';
+  
+  const date = new Date(timestamp);
+  if (isNaN(date.getTime())) return 'Invalid Date';
+  
+  const options = {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  };
+  
+  return date.toLocaleString('en-US', options);
 }
 
 /**
@@ -889,6 +1019,172 @@ async function removeModuleFromRole(roleId, moduleId, adminId) {
   return true;
 }
 
+/**
+ * Get all courses (superadmin)
+ */
+async function getAllCoursesAdmin({ limit = 50, offset = 0, search, status }) {
+  console.log('📚 getAllCoursesAdmin called with:', { limit, offset, search, status });
+  
+  try {
+    const { Course, User } = require('../../models');
+    const where = {};
+
+    if (status) where.status = status;
+    if (search) {
+      where[sequelize.Sequelize.Op.or] = [
+        { title: { [sequelize.Sequelize.Op.iLike]: `%${search}%` } },
+        { description: { [sequelize.Sequelize.Op.iLike]: `%${search}%` } },
+      ];
+    }
+
+    const { count, rows: courses } = await Course.findAndCountAll({
+      where,
+      include: [
+        {
+          model: User,
+          as: 'instructor',
+          attributes: ['id', 'name', 'email'],
+          required: false,
+        },
+        {
+          model: User,
+          as: 'creator',
+          attributes: ['id', 'name', 'email'],
+          required: false,
+        },
+      ],
+      limit,
+      offset,
+      order: [['created_at', 'DESC']],
+    });
+
+    console.log('✅ Found courses:', count);
+
+    return {
+      courses,
+      total: count,
+      limit,
+      offset,
+    };
+  } catch (error) {
+    console.error('❌ Error in getAllCoursesAdmin:', error);
+    throw error;
+  }
+}
+
+/**
+ * Create course (superadmin)
+ */
+async function createCourse(data, createdBy) {
+  const { Course } = require('../../models');
+  
+  const {
+    title,
+    description,
+    domain,
+    batchType,
+    learningMode,
+    packageType,
+    price,
+    duration,
+    instructorId,
+    thumbnailUrl,
+  } = data;
+
+  if (!title) throw new Error('Title is required');
+
+  const course = await Course.create({
+    title,
+    description: description || null,
+    domain: domain || null,
+    batch_type: batchType || null,
+    learning_mode: learningMode || null,
+    package: packageType || null,
+    price: price || null,
+    duration: duration || null,
+    instructor_id: instructorId || null,
+    thumbnail_url: thumbnailUrl || null,
+    created_by: createdBy,
+    status: 'ACTIVE',
+  });
+
+  return course.toJSON();
+}
+
+/**
+ * Update course (superadmin)
+ */
+async function updateCourse(id, data, userId) {
+  const { Course } = require('../../models');
+  
+  const course = await Course.findByPk(id);
+  if (!course) return null;
+
+  const allowedFields = {
+    title: 'title',
+    description: 'description',
+    domain: 'domain',
+    batchType: 'batch_type',
+    learningMode: 'learning_mode',
+    packageType: 'package',
+    price: 'price',
+    duration: 'duration',
+    instructorId: 'instructor_id',
+    thumbnailUrl: 'thumbnail_url',
+    status: 'status',
+    rating: 'rating',
+    totalReviews: 'total_reviews',
+  };
+
+  const updates = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (allowedFields[key] && value !== undefined) {
+      updates[allowedFields[key]] = value;
+    }
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return course.toJSON();
+  }
+
+  updates.updated_at = new Date();
+  
+  // Audit log
+  const { AuditLog } = require('../../models');
+  await AuditLog.create({
+    user_id: userId,
+    action: 'course_updated',
+    resource_type: 'course',
+    resource_id: course.id,
+    new_value: updates,
+  });
+
+  await course.update(updates);
+  return course.toJSON();
+}
+
+/**
+ * Delete course (superadmin)
+ */
+async function deleteCourse(id, userId) {
+  const { Course, AuditLog } = require('../../models');
+  
+  const course = await Course.findByPk(id);
+  if (!course) return false;
+
+  // Audit log
+  await AuditLog.create({
+    user_id: userId,
+    action: 'course_deleted',
+    resource_type: 'course',
+    resource_id: course.id,
+    old_value: { title: course.title },
+  });
+
+  await course.destroy();
+  return true;
+}
+
 module.exports = {
   getDashboardStats,
   getAllUsers,
@@ -912,4 +1208,8 @@ module.exports = {
   assignModulesToRole,
   getRoleModules,
   removeModuleFromRole,
+  getAllCoursesAdmin,
+  createCourse,
+  updateCourse,
+  deleteCourse,
 };

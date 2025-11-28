@@ -1,7 +1,7 @@
 const { AuditLog } = require('../models');
 
 /**
- * Create audit log entry
+ * Create audit log entry with IP and User Agent
  */
 async function createLog({
   userId,
@@ -12,6 +12,7 @@ async function createLog({
   newValue,
   ipAddress,
   userAgent,
+  req, // Pass request object to extract IP and UA automatically
 }) {
   try {
     const log = await AuditLog.create({
@@ -21,14 +22,14 @@ async function createLog({
       resource_id: resourceId || null,
       old_value: oldValue || null,
       new_value: newValue || null,
-      ip_address: ipAddress || null,
-      user_agent: userAgent || null,
+      ip_address: ipAddress || req?.ip || req?.connection?.remoteAddress || null,
+      user_agent: userAgent || req?.get('user-agent') || null,
     });
 
+    console.log(`📝 Audit log created: ${action} by user ${userId}`);
     return log;
   } catch (error) {
     console.error('Error creating audit log:', error);
-    // Don't throw - audit logging shouldn't break the main flow
     return null;
   }
 }

@@ -39,7 +39,7 @@ exports.getAllUsers = async (req, res) => {
 
 exports.createUser = async (req, res) => {
   try {
-    const user = await superadminService.createUser(req.body, req.user.id);
+    const user = await superadminService.createUser(req.body, req.user.id, req);
     res.status(201).json({ success: true, data: user });
   } catch (error) {
     console.error('Error creating user:', error);
@@ -357,5 +357,84 @@ exports.getAllDefects = async (req, res) => {
   } catch (error) {
     console.error('Error fetching defects:', error);
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Courses CRUD
+exports.getAllCoursesAdmin = async (req, res) => {
+  try {
+    console.log('📥 GET /superadmin/courses - Query params:', req.query);
+    
+    const { limit, offset, search, status } = req.query;
+    const result = await superadminService.getAllCoursesAdmin({
+      limit: parseInt(limit) || 50,
+      offset: parseInt(offset) || 0,
+      search,
+      status,
+    });
+    
+    console.log('📤 Sending response with', result.total, 'courses');
+    res.json({ success: true, data: result });
+  } catch (error) {
+    console.error('❌ Error fetching courses:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.createCourse = async (req, res) => {
+  try {
+    const course = await superadminService.createCourse(req.body, req.user.id);
+    res.status(201).json({ success: true, data: course });
+  } catch (error) {
+    console.error('Error creating course:', error);
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+exports.updateCourse = async (req, res) => {
+  try {
+    const course = await superadminService.updateCourse(req.params.id, req.body, req.user.id);
+    if (!course) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+    res.json({ success: true, data: course });
+  } catch (error) {
+    console.error('Error updating course:', error);
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
+
+exports.deleteCourse = async (req, res) => {
+  try {
+    const deleted = await superadminService.deleteCourse(req.params.id, req.user.id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+    res.json({ success: true, message: 'Course deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting course:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+exports.toggleCourseStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    
+    if (!status) {
+      return res.status(400).json({ success: false, message: 'Status is required' });
+    }
+
+    const course = await superadminService.updateCourse(id, { status }, req.user.id);
+    
+    if (!course) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+    
+    res.json({ success: true, data: course, message: `Course status updated to ${status}` });
+  } catch (error) {
+    console.error('Error toggling course status:', error);
+    res.status(400).json({ success: false, message: error.message });
   }
 };

@@ -27,6 +27,13 @@ router.get('/modules', superadminController.getAllModules);
 router.get('/testcases', superadminController.getAllTestcases);
 router.get('/defects', superadminController.getAllDefects);
 
+// Courses Management
+router.get('/courses', superadminController.getAllCoursesAdmin);
+router.post('/courses', isSuperAdmin, superadminController.createCourse);
+router.put('/courses/:id', isSuperAdmin, superadminController.updateCourse);
+router.patch('/courses/:id/status', isSuperAdmin, superadminController.toggleCourseStatus); // Add this
+router.delete('/courses/:id', isSuperAdmin, superadminController.deleteCourse);
+
 // Roles Management
 router.get('/roles', superadminController.getAllRoles);
 router.get('/roles/:roleId', superadminController.getRoleWithModules); // Get single role with modules
