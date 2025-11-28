@@ -81,8 +81,9 @@ async function create({
 // GET ALL - Filter by type and user
 
 // GET ALL - Filter by type and user
+// src/modules/projectManagement/project.service.js
+
 async function getAll(userId, queryParams = {}) {
-  // ✅ ADD: Validate userId
   if (!userId) {
     const err = new Error('User ID is required');
     err.code = 'VALIDATION_ERROR';
@@ -90,25 +91,57 @@ async function getAll(userId, queryParams = {}) {
     throw err;
   }
 
-  const { type } = queryParams; // 'personal' or 'assigned'
+  // ✅ Get user to check role
+  const user = await User.findByPk(userId);
+  if (!user) {
+    throw new Error('User not found');
+  }
 
+  const { type } = queryParams;
   let whereClause = {};
 
-  if (type === 'personal') {
-    // Fetch user's own projects
-    whereClause = {
-      created_by: userId,
-      project_type: 'PERSONAL'
-    };
-  } else if (type === 'assigned') {
-    // Fetch projects assigned to user (for ENROLLED users)
-    whereClause = {
-      assigned_to: userId,
-      project_type: 'ASSIGNED',
-      is_assigned: true
-    };
-  } else {
-    // Default: fetch personal projects
+  // ✅ ADMIN: Can see ALL projects
+  if (user.role === 'ADMIN') {
+    if (type === 'personal') {
+      // Admin viewing personal projects only
+      whereClause = {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      };
+    } else if (type === 'assigned') {
+      // Admin viewing assigned projects (projects they assigned to others)
+      whereClause = {
+        project_type: 'ASSIGNED',
+        is_assigned: true
+      };
+    } else {
+      // Admin viewing all projects
+      whereClause = {}; // No filter - see everything
+    }
+  }
+  // ✅ ENROLLED: Can see personal + assigned projects
+  else if (user.role === 'ENROLLED') {
+    if (type === 'personal') {
+      whereClause = {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      };
+    } else if (type === 'assigned') {
+      whereClause = {
+        assigned_to: userId,
+        project_type: 'ASSIGNED',
+        is_assigned: true
+      };
+    } else {
+      // Default: personal projects
+      whereClause = {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      };
+    }
+  }
+  // ✅ NON_ENROLLED: Can only see their own personal projects
+  else if (user.role === 'NON_ENROLLED') {
     whereClause = {
       created_by: userId,
       project_type: 'PERSONAL'
@@ -139,7 +172,6 @@ async function getAll(userId, queryParams = {}) {
     return json;
   });
 }
-
 // Get single project - Check access rights
 async function getById(id, userId) {
   const project = await Project.findOne({

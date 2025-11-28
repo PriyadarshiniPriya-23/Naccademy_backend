@@ -5,9 +5,9 @@ const Module = sequelize.define(
   'Module',
   {
     id: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID,
       primaryKey: true,
-      autoIncrement: true,
+      defaultValue: DataTypes.UUIDV4, // FIXED
     },
     project_id: {
       type: DataTypes.UUID,
@@ -40,40 +40,31 @@ const Module = sequelize.define(
       type: DataTypes.JSONB,
       allowNull: true,
     },
-    // ✅ NEW FIELD: Module type (PERSONAL or ASSIGNED)
     module_type: {
       type: DataTypes.STRING(20),
       allowNull: false,
       defaultValue: 'PERSONAL',
-      validate: {
-        isIn: [['PERSONAL', 'ASSIGNED']]
-      },
-      comment: 'Type of module: PERSONAL (user created) or ASSIGNED (admin assigned)'
     },
-    // ✅ NEW FIELD: Assigned to user (for ASSIGNED modules)
     assigned_to: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID, // FIXED
       allowNull: true,
       references: {
         model: 'users',
         key: 'id'
       },
       onUpdate: 'CASCADE',
-      onDelete: 'SET NULL',
-      comment: 'User ID if module is assigned (only for ASSIGNED type)'
+      onDelete: 'SET NULL'
     },
     created_at: {
       type: DataTypes.DATE,
-      allowNull: false,
       defaultValue: DataTypes.NOW,
     },
     updated_at: {
       type: DataTypes.DATE,
-      allowNull: false,
       defaultValue: DataTypes.NOW,
     },
     created_by: {
-      type: DataTypes.INTEGER,
+      type: DataTypes.UUID, // FIXED
       allowNull: true,
     },
   },

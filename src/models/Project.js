@@ -6,10 +6,12 @@ const Project = sequelize.define(
   'Project',
   {
     id: {
-      type: DataTypes.INTEGER,
-      primaryKey: true,
-      autoIncrement: true, // Only auto-increment, no defaultValue, no UUID
-    },
+  type: DataTypes.UUID,
+  primaryKey: true,
+  defaultValue: DataTypes.UUIDV4,
+},
+
+
     project_code: {
       type: DataTypes.STRING,
       allowNull: false,

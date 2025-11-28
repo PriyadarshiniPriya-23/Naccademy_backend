@@ -8,7 +8,7 @@ const moduleRoutes = require('./modules/moduleManagement/module.route');
 const testcaseRoutes = require('./modules/testcaseManagement/testcase.route');
 const defectRoutes = require('./modules/defectManagement/defect.route');
 const superadminRoutes = require('./modules/superadmin/superadmin.route');
-
+const adminRoutes = require ('./modules/admin/admin.route');
 const app = express();
 
 // Middleware
@@ -28,7 +28,7 @@ app.use('/api/modules', moduleRoutes);
 app.use('/api/testcases', testcaseRoutes);
 app.use('/api/defects', defectRoutes);
 app.use('/api/superadmin', superadminRoutes);
-
+app.use('/api/admin', adminRoutes);
 // 404 handler
 app.use((req, res) => {
   res.status(404).json({ success: false, message: 'Route not found' });

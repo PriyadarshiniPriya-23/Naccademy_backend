@@ -18,6 +18,10 @@ db.Role = require('./Role');
 db.Permission = require('./Permission');
 db.AuditLog = require('./AuditLog');
 
+// ===== NEW: Admin Panel Junction Tables =====
+db.ProjectUser = require('./ProjectUser');
+db.ModuleUser = require('./ModuleUser');
+
 // User associations
 db.User.hasMany(db.Project, {
   foreignKey: 'created_by',
@@ -75,6 +79,11 @@ db.Testcase.belongsTo(db.Module, {
 db.Testcase.belongsTo(db.Project, {
   foreignKey: 'project_id',
   as: 'project',
+});
+
+db.Testcase.belongsTo(db.User, {
+  foreignKey: 'created_by',
+  as: 'creator',
 });
 
 db.Testcase.hasMany(db.Defect, {
@@ -146,14 +155,12 @@ db.TestExecution.belongsTo(db.User, {
 });
 
 // RBAC Associations
-
-// Role <-> Permission (many-to-many)
 db.Role.belongsToMany(db.Permission, {
   through: 'role_permissions',
   foreignKey: 'role_id',
   otherKey: 'permission_id',
   as: 'permissions',
-  timestamps: false, // Add this
+  timestamps: false,
 });
 
 db.Permission.belongsToMany(db.Role, {
@@ -161,16 +168,15 @@ db.Permission.belongsToMany(db.Role, {
   foreignKey: 'permission_id',
   otherKey: 'role_id',
   as: 'roles',
-  timestamps: false, // Add this
+  timestamps: false,
 });
 
-// User <-> Role (many-to-many)
 db.User.belongsToMany(db.Role, {
   through: 'user_roles',
   foreignKey: 'user_id',
   otherKey: 'role_id',
   as: 'roles',
-  timestamps: false, // Add this
+  timestamps: false,
 });
 
 db.Role.belongsToMany(db.User, {
@@ -178,10 +184,9 @@ db.Role.belongsToMany(db.User, {
   foreignKey: 'role_id',
   otherKey: 'user_id',
   as: 'users',
-  timestamps: false, // Add this
+  timestamps: false,
 });
 
-// AuditLog -> User
 db.AuditLog.belongsTo(db.User, {
   foreignKey: 'user_id',
   as: 'user',
@@ -190,6 +195,38 @@ db.AuditLog.belongsTo(db.User, {
 db.User.hasMany(db.AuditLog, {
   foreignKey: 'user_id',
   as: 'auditLogs',
+});
+
+// ===== NEW: Admin Panel Associations =====
+
+// User <-> Project (many-to-many through ProjectUser)
+db.User.belongsToMany(db.Project, {
+  through: db.ProjectUser,
+  foreignKey: 'user_id',
+  otherKey: 'project_id',
+  as: 'assignedProjects',
+});
+
+db.Project.belongsToMany(db.User, {
+  through: db.ProjectUser,
+  foreignKey: 'project_id',
+  otherKey: 'user_id',
+  as: 'users',
+});
+
+// User <-> Module (many-to-many through ModuleUser)
+db.User.belongsToMany(db.Module, {
+  through: db.ModuleUser,
+  foreignKey: 'user_id',
+  otherKey: 'module_id',
+  as: 'assignedModules',
+});
+
+db.Module.belongsToMany(db.User, {
+  through: db.ModuleUser,
+  foreignKey: 'module_id',
+  otherKey: 'user_id',
+  as: 'users',
 });
 
 db.sequelize = sequelize;

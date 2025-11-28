@@ -1,3 +1,4 @@
+// src/middleware/auth.middleware.js
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
@@ -38,7 +39,8 @@ async function authenticateToken(req, res, next) {
 
     try {
       // Fetch full user object from database
-      const user = await User.findByPk(decoded.id);
+      // Support both decoded.id and decoded.userId for compatibility
+      const user = await User.findByPk(decoded.id || decoded.userId);
 
       if (!user) {
         return res.status(401).json({
@@ -82,7 +84,30 @@ function authorizeRole(...roles) {
   };
 }
 
+/**
+ * ===== NEW: Middleware to check if user is ADMIN =====
+ * Use this for admin panel routes
+ */
+function isAdmin(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      error: 'Unauthorized - No user found',
+    });
+  }
+
+  if (req.user.role !== 'ADMIN') {
+    return res.status(403).json({
+      success: false,
+      error: 'Admin access required',
+    });
+  }
+
+  next();
+}
+
 module.exports = {
   authenticateToken,
   authorizeRole,
+  isAdmin, // Export new middleware
 };

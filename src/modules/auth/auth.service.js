@@ -1,7 +1,7 @@
 // src/modules/auth/auth.service.js
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { User } = require('../../models');
+const { User, Role } = require('../../models');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
 const JWT_EXPIRES_IN = '24h';
@@ -108,8 +108,6 @@ async function login({ email, password }) {
  * Get current user profile
  */
 async function getProfile(userId) {
-  const { User, Role } = require('../../models');
-  
   const user = await User.findByPk(userId, {
     attributes: ['id', 'name', 'email', 'role', 'created_at'],
     include: [
@@ -118,6 +116,7 @@ async function getProfile(userId) {
         as: 'roles',
         attributes: ['id', 'name', 'description', 'level'],
         through: { attributes: [] },
+        required: false, // Make it optional
       },
     ],
   });
@@ -127,7 +126,7 @@ async function getProfile(userId) {
   }
 
   const userData = user.toJSON();
-  
+
   // Return both legacy role field and new roles array
   return {
     id: userData.id,

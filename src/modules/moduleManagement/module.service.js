@@ -1,5 +1,6 @@
 // src/modules/moduleManagement/module.service.js
-const { Module, Project, Testcase, Sequelize } = require('../../models');
+
+const { Module, Project, Testcase, User, Sequelize } = require('../../models');
 
 /**
  * Create a new module
@@ -79,32 +80,63 @@ async function createBulk(projectId, modules, createdBy) {
 /**
  * Get all modules
  */
+// src/modules/moduleManagement/module.service.js
+
 async function getAll(userId, queryParams = {}) {
   if (!userId) throw new Error('userId is required');
+
+  // ✅ Get user to check role
+  const user = await User.findByPk(userId);
+  if (!user) throw new Error('User not found');
 
   const { type, projectId } = queryParams;
 
   let moduleWhereClause = {};
   let projectWhereClause = {};
 
-  // Filter module + project based on requested type
-  if (type === 'personal') {
-    moduleWhereClause = { module_type: 'PERSONAL' };
-    projectWhereClause = {
-      created_by: userId,
-      project_type: 'PERSONAL'
-    };
-  } else if (type === 'assigned') {
-    moduleWhereClause = {
-      module_type: 'ASSIGNED',
-      assigned_to: userId
-    };
-    projectWhereClause = {
-      assigned_to: userId,
-      project_type: 'ASSIGNED',
-      is_assigned: true
-    };
-  } else {
+  // ✅ ADMIN: Can see ALL modules
+  if (user.role === 'ADMIN') {
+    if (type === 'personal') {
+      moduleWhereClause = { module_type: 'PERSONAL' };
+      projectWhereClause = { project_type: 'PERSONAL' };
+    } else if (type === 'assigned') {
+      moduleWhereClause = { module_type: 'ASSIGNED' };
+      projectWhereClause = { project_type: 'ASSIGNED', is_assigned: true };
+    } else {
+      // No filter - see everything
+      moduleWhereClause = {};
+      projectWhereClause = {};
+    }
+  }
+  // ✅ ENROLLED: Personal + assigned modules
+  else if (user.role === 'ENROLLED') {
+    if (type === 'personal') {
+      moduleWhereClause = { module_type: 'PERSONAL' };
+      projectWhereClause = {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      };
+    } else if (type === 'assigned') {
+      moduleWhereClause = {
+        module_type: 'ASSIGNED',
+        assigned_to: userId
+      };
+      projectWhereClause = {
+        assigned_to: userId,
+        project_type: 'ASSIGNED',
+        is_assigned: true
+      };
+    } else {
+      // Default: personal
+      moduleWhereClause = { module_type: 'PERSONAL' };
+      projectWhereClause = {
+        created_by: userId,
+        project_type: 'PERSONAL'
+      };
+    }
+  }
+  // ✅ NON_ENROLLED: Only personal modules
+  else if (user.role === 'NON_ENROLLED') {
     moduleWhereClause = { module_type: 'PERSONAL' };
     projectWhereClause = {
       created_by: userId,
@@ -119,16 +151,14 @@ async function getAll(userId, queryParams = {}) {
     if (isUUID) {
       projectWhereClause.id = projectId;
     } else {
-      // project_code → resolve to project.id
       const project = await Project.findOne({
         where: {
           project_code: projectId,
-          created_by: userId
+          ...projectWhereClause
         }
       });
 
       if (!project) throw new Error(`Project not found: ${projectId}`);
-
       projectWhereClause.id = project.id;
     }
   }
@@ -155,17 +185,13 @@ async function getAll(userId, queryParams = {}) {
 
   return modules.map((m) => {
     const json = m.toJSON();
-
     json.project_name = json.project?.name || null;
     json.project_code = json.project?.project_code || null;
     json.project_type = json.project?.project_type || null;
-
     json.testcase_ids = json.testcases?.map(t => t.id) || [];
     json.testcase_count = json.testcase_ids.length;
-
     delete json.project;
     delete json.testcases;
-
     return json;
   });
 }

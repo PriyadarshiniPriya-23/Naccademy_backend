@@ -1,5 +1,6 @@
 // src/modules/testcaseManagement/testcase.service.js
-const { Testcase, Module, Project, Sequelize } = require('../../models');
+
+const { Module, Project, Testcase, User, Sequelize } = require('../../models');
 
 // We can get the sequelize instance from any model
 const sequelize = Testcase.sequelize;
@@ -46,12 +47,37 @@ async function generateTestCaseId(projectId, retryCount = 0) {
 /**
  * Get all testcases with filters and user ownership
  */
-async function getAll({ projectId, moduleId, status, userId }) {
-  const where = {}; // Remove: { created_by: userId }
+// src/modules/testcaseManagement/testcase.service.js
 
+async function getAll({ projectId, moduleId, status, userId }) {
+  if (!userId) throw new Error('userId is required');
+
+  // ✅ Get user to check role
+  const user = await User.findByPk(userId);
+  if (!user) throw new Error('User not found');
+
+  const where = {};
   if (projectId) where.project_id = projectId;
   if (moduleId) where.module_id = moduleId;
   if (status) where.status = status;
+
+  const projectWhereClause = {};
+  
+  // ✅ ADMIN: Can see all testcases
+  if (user.role === 'ADMIN') {
+    // No additional filter - admin sees everything
+  }
+  // ✅ ENROLLED: Can see personal testcases + testcases in assigned projects
+  else if (user.role === 'ENROLLED') {
+    projectWhereClause[Sequelize.Op.or] = [
+      { created_by: userId }, // Personal projects
+      { assigned_to: userId }  // Assigned projects
+    ];
+  }
+  // ✅ NON_ENROLLED: Only personal testcases
+  else if (user.role === 'NON_ENROLLED') {
+    projectWhereClause.created_by = userId;
+  }
 
   const testcases = await Testcase.findAll({
     where,
@@ -60,13 +86,13 @@ async function getAll({ projectId, moduleId, status, userId }) {
         model: Project,
         as: 'project',
         attributes: ['id', 'name', 'project_code'],
-        // Remove: where: { created_by: userId }
+        where: Object.keys(projectWhereClause).length > 0 ? projectWhereClause : undefined,
+        required: true
       },
       {
         model: Module,
         as: 'module',
         attributes: ['id', 'name'],
-        // Remove: where: { created_by: userId }
       }
     ]
   });
