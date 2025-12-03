@@ -1,0 +1,160 @@
+{
+  "info": {
+    "name": "NammaQA - Defect Projects API",
+    "description": "Quick collection: login, list projects, create project, get project by id. Replace `{{base_url}}` and run `Auth - Login` first to set `token`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_id": "nammaqa-defect-projects-collection"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:6000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"password\"\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/auth/login",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  try {",
+              "    var json = pm.response.json();",
+              "    // token is expected at json.data.token based on this project's API",
+              "    var token = json && json.data && json.data.token ? json.data.token : (json && json.token ? json.token : null);",
+              "    if (token) {",
+              "      pm.environment.set('token', token);",
+              "      console.log('Saved token to environment variable `token`.');",
+              "    } else {",
+              "      console.log('No token found in response.');",
+              "    }",
+              "  } catch (e) { console.log('Error parsing response for token:', e); }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Projects - List (GET)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/defectmanagement/projects?page=1&limit=10",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "defectmanagement",
+            "projects"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "1"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Projects - Create (POST)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"project_code\": \"PRJ-001\",\n  \"name\": \"Sample Project\",\n  \"app_url_or_name\": \"Sample App\",\n  \"domain\": \"example.com\",\n  \"subdomain\": \"app\",\n  \"status\": \"ACTIVE\",\n  \"description\": \"Created from Postman\",\n  \"project_type\": \"PERSONAL\",\n  \"is_assigned\": false,\n  \"assigned_to\": null\n}"
+        },
+        "url": {
+          "raw": "{{base_url}}/api/defectmanagement/projects",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "defectmanagement",
+            "projects"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Projects - Get by ID (GET)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/api/defectmanagement/projects/:id",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "api",
+            "defectmanagement",
+            "projects",
+            ":id"
+          ]
+        }
+      }
+    }
+  ]
+}

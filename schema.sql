@@ -24,8 +24,11 @@ CREATE TABLE IF NOT EXISTS projects (
   app_url_or_name TEXT,
   domain          TEXT,
   subdomain       TEXT,
-  status          TEXT NOT NULL DEFAULT 'TODO', -- TODO | ACTIVE | INACTIVE | COMPLETED
+  status          TEXT, -- TODO | ACTIVE | INACTIVE | COMPLETED
   created_by      INTEGER REFERENCES users(id),
+  project_type    VARCHAR(20), -- PERSONAL | ASSIGNED
+  is_assigned     BOOLEAN DEFAULT false,
+  assigned_to     INTEGER REFERENCES users(id),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   description     TEXT
@@ -50,6 +53,51 @@ CREATE TABLE modules (
   CONSTRAINT fk_modules_project_id 
     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
+
+-- ============================================================================
+-- Defects
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS defects (
+  id               SERIAL PRIMARY KEY,
+  defect_id        VARCHAR(50) NOT NULL UNIQUE,
+  project_id       INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  module_id        INTEGER,
+  testcase_id      INTEGER,
+  summary          TEXT NOT NULL,
+  description      TEXT,
+  severity         VARCHAR(20) NOT NULL DEFAULT 'S3',
+  priority         VARCHAR(20) NOT NULL DEFAULT 'P2',
+  status           VARCHAR(50) NOT NULL DEFAULT 'Open',
+  reported_by      INTEGER,
+  assigned_to      INTEGER,
+  platform_type    VARCHAR(50),
+  os               VARCHAR(50),
+  browser_info     VARCHAR(200),
+  environment      VARCHAR(50),
+  application_url  TEXT,
+  steps_to_reproduce TEXT,
+  actual_result    TEXT,
+  expected_result  TEXT,
+  defect_video_url TEXT,
+  screenshots      JSONB,
+  build_version    VARCHAR(100),
+  additional_notes TEXT,
+  root_cause       TEXT,
+  resolution_notes TEXT,
+  reported_date    DATE DEFAULT CURRENT_DATE,
+  resolved_date    DATE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Indexes for defects
+CREATE INDEX IF NOT EXISTS idx_defects_project_id
+  ON defects (project_id);
+
+CREATE INDEX IF NOT EXISTS idx_defects_status
+  ON defects (status);
+
 
 -- ============================================================================
 -- Testcases

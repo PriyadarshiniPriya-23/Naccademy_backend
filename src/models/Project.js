@@ -6,12 +6,10 @@ const Project = sequelize.define(
   'Project',
   {
     id: {
-  type: DataTypes.UUID,
-  primaryKey: true,
-  defaultValue: DataTypes.UUIDV4,
-},
-
-
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
+    },
     project_code: {
       type: DataTypes.STRING,
       allowNull: false,
@@ -35,7 +33,7 @@ const Project = sequelize.define(
     },
     status: {
       type: DataTypes.STRING,
-      allowNull: false,
+      allowNull: true,
       defaultValue: 'TODO',
     },
     description: {
@@ -53,20 +51,20 @@ const Project = sequelize.define(
       defaultValue: DataTypes.NOW,
     },
     project_type: {
-  type: DataTypes.ENUM('PERSONAL', 'ASSIGNED'),
-  allowNull: false,
-  defaultValue: 'PERSONAL'
-},
+      type: DataTypes.STRING,
+      allowNull: true,
+      defaultValue: 'PERSONAL',
+    },
 is_assigned: {
   type: DataTypes.BOOLEAN,
   defaultValue: false
 },
 assigned_to: {
-  type: DataTypes.UUID,
+  type: DataTypes.INTEGER,
   allowNull: true
 },
 created_by: {
-  type: DataTypes.UUID,
+  type: DataTypes.INTEGER,
   allowNull: true
 }
 

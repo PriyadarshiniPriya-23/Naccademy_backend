@@ -2,7 +2,7 @@ const jwt = require('jsonwebtoken');
 
 function signToken(payload) {
   const secret = process.env.JWT_SECRET || 'devsecret';
-  return jwt.sign(payload, secret, { expiresIn: '7d' });
+  return jwt.sign(payload, secret, { expiresIn: '100d' });
 }
 
 function verifyToken(token) {
